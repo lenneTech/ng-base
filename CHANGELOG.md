@@ -8,7 +8,7 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
-## [Unreleased]
+## [22.2.0] - 2026-12-05
 
 ng-base is built with the library builder of Angular CLI 22.3 (`@angular/build:library`) and its Spartan helm layer is
 regenerated from the Spartan 1.11.2 templates. Apps have to act on two things, hence a MINOR release: the peer
