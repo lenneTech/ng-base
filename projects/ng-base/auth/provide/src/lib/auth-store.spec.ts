@@ -502,15 +502,24 @@ describe('LtAuthStore — fetchWithAuth()', () => {
   });
 });
 
-describe('LtAuthStore — real JWT mode (nest-server `cookies: false`)', () => {
-  const b64url = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
-  /** A JWT expiring `seconds` from now (signature irrelevant: the client reads `exp` for timing only). */
-  const jwtExpiringIn = (seconds: number, id = 'a') => `${b64url({ alg: 'EdDSA' })}.${b64url({ exp: Math.floor(Date.now() / 1000) + seconds, sub: id })}.sig${id}`;
-  const putJwt = (token: string) => {
-    document.cookie = `lt-auth-state=${encodeState({ authMode: 'jwt', user: USER })}; path=/`;
-    document.cookie = `lt-jwt-token=${encodeURIComponent(JSON.stringify(token))}; path=/`;
-  };
+const b64url = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+/** A JWT expiring `seconds` from now (signature irrelevant: the client reads `exp` for timing only). */
+const jwtExpiringIn = (seconds: number, id = 'a') => `${b64url({ alg: 'EdDSA' })}.${b64url({ exp: Math.floor(Date.now() / 1000) + seconds, sub: id })}.sig${id}`;
+const putJwt = (token: string) => {
+  document.cookie = `lt-auth-state=${encodeState({ authMode: 'jwt', user: USER })}; path=/`;
+  document.cookie = `lt-jwt-token=${encodeURIComponent(JSON.stringify(token))}; path=/`;
+};
 
+/** A response the test hands to the store when it chooses (holds a request across a sign-out or sign-in). */
+function held(): { promise: Promise<Response>; resolve: (response: Response) => void } {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe('LtAuthStore — real JWT mode (nest-server `cookies: false`)', () => {
   it('a session check keeps JWT mode: get-session proves the session, not the transport', async () => {
     const token = jwtExpiringIn(600);
     putJwt(token);
@@ -649,6 +658,145 @@ describe('LtAuthStore — sign-out (hooks, request, local state)', () => {
     route = () => Promise.reject(new TypeError('Failed to fetch'));
     await expect(auth.signOut()).resolves.toBeUndefined();
     expect(auth.isAuthenticated()).toBe(false);
+  });
+});
+
+describe('LtAuthStore — answers that arrive after the session ended or changed', () => {
+  const OTHER = { email: 'b@example.com', id: 'u2' };
+
+  it('validateSession() drops a get-session answer that arrives after signOut() (cookie mode)', async () => {
+    signedIn();
+    const auth = setup();
+    const session = held();
+    route = (url) => (url === `${IAM}/get-session` ? session.promise : json({ success: true }));
+    const validation = auth.validateSession();
+    await flush();
+    await auth.signOut();
+    session.resolve(json({ session: { id: 's1' }, user: USER }));
+    await expect(validation).resolves.toBe(false);
+    await flush();
+    expect(auth.user()).toBeNull();
+    expect(cookieState()).toBeNull();
+    expect(cookieToken()).toBeNull();
+    expect(calls(`${IAM}/token`)).toHaveLength(0);
+  });
+
+  it('validateSession() drops a get-session answer that arrives after signOut() (JWT mode)', async () => {
+    putJwt(jwtExpiringIn(900));
+    const auth = setup();
+    const session = held();
+    route = (url) => (url === `${IAM}/get-session` ? session.promise : json({ success: true }));
+    const validation = auth.validateSession();
+    await flush();
+    await auth.signOut();
+    session.resolve(json({ session: { id: 's1' }, user: USER }));
+    await expect(validation).resolves.toBe(false);
+    expect(auth.user()).toBeNull();
+    expect(auth.authMode()).toBe('cookie');
+    expect(cookieState()).toBeNull();
+    expect(cookieToken()).toBeNull();
+  });
+
+  it('validateSession() started signed out does not sign out a user who signed in while it waited', async () => {
+    const auth = setup();
+    const session = held();
+    route = (url) => (url === `${IAM}/get-session` ? session.promise : json({ token: 'eyJ0.fresh.jwt' }));
+    const validation = auth.validateSession();
+    await flush();
+    expect(auth.applyAuthResult({ success: true, user: USER })).toBe(true);
+    session.resolve(json(null));
+    await expect(validation).resolves.toBe(true);
+    expect(auth.user()).toEqual(USER);
+    expect(cookieState()?.user).toEqual(USER);
+  });
+
+  it('loadSessionUser() drops a get-session answer that arrives after clearUser()', async () => {
+    const auth = setup();
+    const session = held();
+    route = (url) => (url === `${IAM}/get-session` ? session.promise : json({}));
+    const loading = auth.loadSessionUser();
+    await flush();
+    auth.clearUser();
+    session.resolve(json({ session: { id: 's1' }, user: USER }));
+    await expect(loading).resolves.toBeUndefined();
+    expect(auth.user()).toBeNull();
+    expect(cookieState()).toBeNull();
+  });
+
+  it('a JWT minted for a session that ended meanwhile is dropped: no JWT cookie, no state cookie, cookie mode', async () => {
+    signedIn();
+    const auth = setup();
+    const token = held();
+    route = (url) => (url === `${IAM}/token` ? token.promise : json({ success: true }));
+    const switched = auth.switchToJwtMode();
+    await flush();
+    await auth.signOut();
+    token.resolve(json({ token: jwtExpiringIn(900) }));
+    await expect(switched).resolves.toBe(false);
+    expect(auth.authMode()).toBe('cookie');
+    expect(cookieToken()).toBeNull();
+    expect(cookieState()).toBeNull();
+  });
+
+  it('the next session mints its own JWT instead of sharing the dropped mint of the ended one', async () => {
+    signedIn();
+    const auth = setup();
+    const stale = held();
+    const fresh = jwtExpiringIn(900, 'next');
+    let mints = 0;
+    route = (url) => (url === `${IAM}/token` ? (++mints === 1 ? stale.promise : json({ token: fresh })) : json({ success: true }));
+    const ended = auth.switchToJwtMode();
+    await flush();
+    await auth.signOut();
+    auth.setUser(OTHER);
+    const next = auth.switchToJwtMode();
+    await flush();
+    expect(calls(`${IAM}/token`)).toHaveLength(2);
+    stale.resolve(json({ token: jwtExpiringIn(900, 'ended') }));
+    await expect(ended).resolves.toBe(false);
+    await expect(next).resolves.toBe(true);
+    expect(auth.jwtToken()).toBe(fresh);
+    expect(cookieState()).toEqual({ authMode: 'jwt', user: OTHER });
+  });
+
+  it('a background JWT of the ended session never replaces the JWT of the next sign-in', async () => {
+    signedIn();
+    const auth = setup();
+    const stale = held();
+    let mints = 0;
+    route = (url) => {
+      if (url === `${IAM}/get-session`) {
+        return json({ session: { id: 's1' }, user: USER });
+      }
+      if (url === `${IAM}/token`) {
+        return ++mints === 1 ? stale.promise : json({ token: 'eyJ0.next.jwt' });
+      }
+      return json({ success: true });
+    };
+    await auth.validateSession();
+    await flush();
+    await auth.signOut();
+    auth.applyAuthResult({ success: true, user: OTHER });
+    await flush();
+    stale.resolve(json({ token: 'eyJ0.ended.jwt' }));
+    await flush();
+    expect(cookieToken()).toBe('eyJ0.next.jwt');
+  });
+
+  it('an update of the same user keeps a JWT refresh in flight (only an identity change drops it)', async () => {
+    putJwt(jwtExpiringIn(30, 'old'));
+    const auth = setup();
+    const token = held();
+    const fresh = jwtExpiringIn(900, 'fresh');
+    route = (url) => (url === `${IAM}/token` ? token.promise : json({ ok: true }));
+    const request = auth.fetchWithAuth(`${API}/a`);
+    await flush();
+    auth.setUser({ ...USER, twoFactorEnabled: true });
+    token.resolve(json({ token: fresh }));
+    await request;
+    expect(bearerOf(calls(`${API}/a`)[0])).toBe(`Bearer ${fresh}`);
+    expect(auth.jwtToken()).toBe(fresh);
+    expect(cookieState()).toEqual({ authMode: 'jwt', user: { ...USER, twoFactorEnabled: true } });
   });
 });
 

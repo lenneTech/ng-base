@@ -123,6 +123,16 @@ export class LtAuthStore {
   private featuresRequest: Promise<LtAuthFeatures> | null = null;
   /** In-flight `GET /token` shared by every 401 of a burst (cookie → JWT switch and stale-JWT refresh alike). */
   private jwtMint: Promise<string | null> | null = null;
+  /** {@link sessionEpoch} the in-flight {@link jwtMint} was started in; a mint of an earlier session is never shared. */
+  private jwtMintEpoch = 0;
+  /**
+   * Moves whenever the signed-in session ends or changes hands: `clearUser()` (sign-out, session loss, a dead session
+   * at app start) and `setUser()` with another identity (the next sign-in). A session read or JWT request takes it
+   * before it awaits and drops its answer when it moved: the answer belongs to a session that is gone, and writing it
+   * would put the user (or a JWT of the old session) back into the cookies after a sign-out. An update of the same user
+   * does not move it.
+   */
+  private sessionEpoch = 0;
   /**
    * `validateSession()` signed out a cached user whose API session was gone. The guards let the current page through
    * on that user, so the session-loss detection still counts it as signed in: the next 401 takes the user to the login
@@ -224,14 +234,21 @@ export class LtAuthStore {
     const sameUser = !!id && !!current?.['id'] && String(id) === String(current['id']);
     const resolved: LtAuthMode = mode ?? (sameUser ? this.modeState() : 'cookie');
     const state = toLtStoredAuthState({ authMode: resolved, user });
+    if (!sameUser) {
+      this.sessionEpoch++;
+    }
     this.signedOutAtValidation = false;
     this.userState.set(state.user);
     this.modeState.set(resolved);
     this.authState.writeState(state);
   }
 
-  /** Clear local auth state and cookies (browser). Does not delete offline data (use `signOut()` for that). */
+  /**
+   * Clear local auth state and cookies (browser). Does not delete offline data (use `signOut()` for that). Answers of
+   * session reads and JWT requests still in flight are dropped when they arrive.
+   */
   clearUser(): void {
+    this.sessionEpoch++;
     this.signedOutAtValidation = false;
     this.userState.set(null);
     this.modeState.set('cookie');
@@ -275,14 +292,20 @@ export class LtAuthStore {
    * `GET /iam/get-session` (≤ 10 s, plain {@link fetchWithAuth}); a user is merged with the cached one
    * (nest-server-only fields kept, authz keys fail-closed). An answer that no session exists (401/403, or neither user
    * nor session) signs a cached user out and answers `false`, except in JWT mode with a stored JWT; when the answer
-   * decides nothing (timeout, network error, another failure) a cached user is kept → `true`; else `false`.
+   * decides nothing (timeout, network error, another failure) a cached user is kept → `true`; else `false`. An answer
+   * that arrives after the session ended or changed hands (sign-out, another sign-in) changes nothing and answers
+   * whether a user is signed in now.
    */
   async validateSession(): Promise<boolean> {
     if (this.isServer) {
       return !!this.cachedUser();
     }
+    const epoch = this.sessionEpoch;
     try {
       const session = await withTimeout(this.readSession(), LT_VALIDATE_SESSION_TIMEOUT_MS);
+      if (epoch !== this.sessionEpoch) {
+        return this.isAuthenticated();
+      }
       const sessionUser = session?.user;
       if (sessionUser) {
         // The answer proves the session, not the transport: keep the mode (a bearer-proven session stays in JWT mode).
@@ -459,8 +482,10 @@ export class LtAuthStore {
       return this.userState() ?? undefined;
     }
     this.modeState.set(mode);
+    const epoch = this.sessionEpoch;
     const loaded = await this.loadSessionUser(mode);
-    if (!loaded) {
+    // A sign-out or another sign-in while the user loaded owns the state now: leave it alone.
+    if (!loaded && epoch === this.sessionEpoch) {
       this.clearUser();
     }
     return loaded;
@@ -479,12 +504,14 @@ export class LtAuthStore {
 
   /**
    * Load the user via `GET /iam/get-session`, merge it with the cached one and store it, in `mode` (default: the
-   * current mode; the session answer proves the session, not the transport).
+   * current mode; the session answer proves the session, not the transport). An answer that arrives after the session
+   * ended or changed hands is dropped → `undefined`.
    */
   async loadSessionUser(mode: LtAuthMode = this.modeState()): Promise<LtUser | undefined> {
+    const epoch = this.sessionEpoch;
     try {
       const { user } = await this.readSession();
-      if (!user) {
+      if (!user || epoch !== this.sessionEpoch) {
         return undefined;
       }
       this.setUser(this.mergeSessionUser(user), mode);
@@ -580,15 +607,19 @@ export class LtAuthStore {
     return { user: data?.user || undefined, verdict: Boolean(data && (data.user || data.session)) };
   }
 
-  /** Mint a JWT and switch to JWT mode; one `GET /token` per burst. */
+  /**
+   * Mint a JWT and switch to JWT mode; one `GET /token` per burst and session. A token that arrives after the session
+   * ended or changed hands is dropped (`null`).
+   */
   private mintJwt(): Promise<string | null> {
     if (this.isServer) {
       return Promise.resolve(null);
     }
-    if (!this.jwtMint) {
-      this.jwtMint = this.requestJwt()
+    if (!this.jwtMint || this.jwtMintEpoch !== this.sessionEpoch) {
+      const epoch = this.sessionEpoch;
+      const mint: Promise<string | null> = this.requestJwt()
         .then((token) => {
-          if (token && this.authState.setJwtToken(token)) {
+          if (epoch === this.sessionEpoch && token && this.authState.setJwtToken(token)) {
             this.modeState.set('jwt');
             this.persistState();
             return token;
@@ -596,19 +627,27 @@ export class LtAuthStore {
           return null;
         })
         .finally(() => {
-          this.jwtMint = null;
+          if (this.jwtMint === mint) {
+            this.jwtMint = null;
+          }
         });
+      this.jwtMint = mint;
+      this.jwtMintEpoch = epoch;
     }
     return this.jwtMint;
   }
 
-  /** Fetch a JWT in the background so it is ready as fallback; keeps the current mode (cookie stays primary). */
+  /**
+   * Fetch a JWT in the background so it is ready as fallback; keeps the current mode (cookie stays primary). Dropped
+   * when the session ended or changed hands meanwhile.
+   */
   private prefetchJwt(): void {
     if (this.isServer) {
       return;
     }
+    const epoch = this.sessionEpoch;
     void this.requestJwt().then((token) => {
-      if (token && this.userState()) {
+      if (token && this.userState() && epoch === this.sessionEpoch) {
         this.authState.setJwtToken(token);
       }
     });
