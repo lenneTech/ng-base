@@ -10,17 +10,62 @@
     "ng-base": {
       "projectType": "library",
       "root": "projects/ng-base",
-      "sourceRoot": "projects/ng-base/src",
+      "sourceRoot": "projects/ng-base",
       "prefix": "lt",
       "architect": {
         "build": {
-          "builder": "@angular/build:ng-packagr",
+          "builder": "@angular/build:library",
+          "options": {
+            "tsConfig": "projects/ng-base/tsconfig.lib.json",
+            "assets": [
+              {
+                "input": "projects/ng-base/src/lib/i18n",
+                "glob": "*.json",
+                "output": "i18n"
+              },
+              {
+                "input": "projects/ng-base/auth/src/lib/i18n",
+                "glob": "*.json",
+                "output": "i18n/auth"
+              },
+              {
+                "input": "projects/ng-base/files/ui/src/lib/i18n",
+                "glob": "*.json",
+                "output": "i18n/files"
+              },
+              {
+                "input": "projects/ng-base/share/src/lib/i18n",
+                "glob": "*.json",
+                "output": "i18n/share"
+              },
+              {
+                "input": "projects/ng-base/ui/src/lib/i18n",
+                "glob": "*.json",
+                "output": "i18n/ui"
+              },
+              {
+                "input": "projects/ng-base/bug/src/lib/i18n",
+                "glob": "*.json",
+                "output": "i18n/bug"
+              },
+              {
+                "input": "projects/ng-base/ui/styles",
+                "glob": "**/*.css",
+                "output": "ui/styles"
+              },
+              {
+                "input": "projects/ng-base",
+                "glob": "CLAUDE.md",
+                "output": "."
+              }
+            ],
+            "allowedNonPeerDependencies": ["class-variance-authority", "cn"]
+          },
           "configurations": {
-            "production": {
-              "tsConfig": "projects/ng-base/tsconfig.lib.prod.json"
-            },
+            "production": {},
             "development": {
-              "tsConfig": "projects/ng-base/tsconfig.lib.json"
+              "compilationMode": "full",
+              "declarationMap": true
             }
           },
           "defaultConfiguration": "production"
@@ -29,7 +74,6 @@
           "builder": "@angular/build:unit-test",
           "options": {
             "tsConfig": "projects/ng-base/tsconfig.spec.json",
-            "include": ["../**/*.spec.ts"],
             "setupFiles": ["projects/ng-base/src/test-setup.ts"]
           }
         }

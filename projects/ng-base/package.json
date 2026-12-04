@@ -31,13 +31,27 @@
     },
     "./i18n/*": {
       "default": "./i18n/*"
-    }
+    },
+    ".": "./src/public-api.ts",
+    "./ai": "./ai/src/public-api.ts",
+    "./auth": "./auth/src/public-api.ts",
+    "./bug": "./bug/src/public-api.ts",
+    "./files": "./files/src/public-api.ts",
+    "./server": "./server/src/public-api.ts",
+    "./share": "./share/src/public-api.ts",
+    "./sync": "./sync/src/public-api.ts",
+    "./testing": "./testing/src/public-api.ts",
+    "./ui": "./ui/src/public-api.ts",
+    "./utils": "./utils/src/public-api.ts",
+    "./auth/provide": "./auth/provide/src/public-api.ts",
+    "./bug/provide": "./bug/provide/src/public-api.ts",
+    "./bug/server": "./bug/server/src/public-api.ts",
+    "./files/ui": "./files/ui/src/public-api.ts",
+    "./ui/provide": "./ui/provide/src/public-api.ts"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "tailwind-merge": "^3.7.0",
-    "tslib": "^2.9.1"
+    "cn": "^0.5.2"
   },
   "peerDependencies": {
     "@angular/cdk": "^22.2.0",
@@ -51,7 +65,7 @@
     "@ng-icons/core": ">=36.0.0",
     "@ng-icons/lucide": ">=36.0.0",
     "@playwright/test": ">=1.0.0",
-    "@spartan-ng/brain": ">=1.9.0 <2.0.0",
+    "@spartan-ng/brain": ">=1.11.2 <2.0.0",
     "better-auth": ">=1.7.16 <1.8.0",
     "modern-screenshot": ">=4.6.0",
     "rxjs": "^7.8.0",

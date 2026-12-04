@@ -16,7 +16,7 @@ import { lucideCircleCheck, lucideInfo, lucideLoader2, lucideOctagonX, lucideTri
 import { BrnSonnerImports, type ToasterProps } from '@spartan-ng/brain/sonner';
 import { HlmButtonImports } from '../../button';
 import { hlm } from '../../utils';
-import type { ClassValue } from 'clsx';
+import type { ClassValue } from 'cn';
 
 @Component({
 	selector: 'hlm-toaster',

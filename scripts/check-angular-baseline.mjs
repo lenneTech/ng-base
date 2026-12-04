@@ -6,10 +6,14 @@
  *   ng new ng-base --create-application=false --ai-config=claude-code
  *   ng generate library ng-base --prefix=lt
  *   ng generate application playground --ssr --style=tailwind --prefix=app
- * — and compares angular.json, the tsconfigs, ng-package.json, .editorconfig, .vscode/*, .mcp.json and the Angular
- * best-practice block of CLAUDE.md/AGENTS.md key by key. Every difference must be listed in ALLOWED below with its
- * reason (lt contract: prefix `lt`, package name, secondary entry points, SSR playground on port 3001 with proxy,
+ * — and compares angular.json, the tsconfigs, the library package.json, .editorconfig, .vscode/*, .mcp.json and the
+ * Angular best-practice block of CLAUDE.md/AGENTS.md key by key. Every difference must be listed in ALLOWED below with
+ * its reason (lt contract: prefix `lt`, package name, secondary entry points, SSR playground on port 3001 with proxy,
  * oxfmt instead of prettier, exact pins …). Anything else fails the check.
+ *
+ * The library is built with `@angular/build:library` (Angular CLI 22.3+): every entry point is a TS target in the
+ * library's `package.json#exports`, `./<entry>` → `./<entry>/src/public-api.ts`. The lt CLI's vendor mode derives its
+ * tsconfig mapping from exactly these targets, so an `ng-package.json` left behind fails the check.
  *
  * Run it in the release gate and after every `ng update`: `pnpm run check:baseline` (`--verbose` lists the allowed
  * differences, `--keep` keeps the reference directory).
@@ -26,7 +30,12 @@ const verbose = process.argv.includes('--verbose');
 const keep = process.argv.includes('--keep');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const cliVersion = pkg.devDependencies['@angular/cli'];
-const ENTRIES = ['auth', 'ui', 'files', 'share', 'ai', 'sync', 'server', 'testing', 'utils'];
+const LIBRARY = join(root, 'projects/ng-base');
+const libraryExports = JSON.parse(readFileSync(join(LIBRARY, 'package.json'), 'utf8')).exports ?? {};
+/** Secondary entry points: the TS targets of `package.json#exports` without `.` and without patterns. */
+const ENTRIES = Object.entries(libraryExports)
+  .filter(([key, target]) => key !== '.' && !key.includes('*') && typeof target === 'string' && target.endsWith('.ts'))
+  .map(([key, target]) => ({ name: key.slice(2), target }));
 
 /**
  * Allowed differences: `file` + JSON pointer prefix (`path`), with the reason. A pointer matches itself and every
@@ -36,10 +45,12 @@ const ENTRIES = ['auth', 'ui', 'files', 'share', 'ai', 'sync', 'server', 'testin
 const ALLOWED = [
   // angular.json
   { file: 'angular.json', path: '/cli/analytics', reason: 'Telemetry off for the base repository' },
+  { file: 'angular.json', path: '/projects/ng-base/architect/build/options/assets', kind: 'added', reason: 'Ships the theme CSS, de/en texts and CLAUDE.md' },
   {
     file: 'angular.json',
-    path: '/projects/ng-base/architect/test/options/include',
-    reason: 'Specs of the secondary entry points live next to src/ (<entry>/src/**), globs are relative to the source root',
+    path: '/projects/ng-base/architect/build/options/allowedNonPeerDependencies',
+    kind: 'added',
+    reason: 'cn and class-variance-authority of the Spartan helm layer are dependencies',
   },
   { file: 'angular.json', path: '/projects/ng-base/architect/test/options/setupFiles', reason: 'Global test setup (fake-indexeddb for the offline sync tests)' },
   {
@@ -62,17 +73,36 @@ const ALLOWED = [
   },
   { file: 'tsconfig.json', path: '/compilerOptions/resolveJsonModule', reason: 'The shipped de/en texts are JSON imports' },
   // library tsconfigs
-  { file: 'projects/ng-base/tsconfig.lib.json', path: '/include', reason: 'Secondary entry points are mini libraries next to src/ (<entry>/src/**)' },
-  { file: 'projects/ng-base/tsconfig.lib.json', path: '/exclude', reason: 'Specs and test fixtures of the secondary entry points' },
-  { file: 'projects/ng-base/tsconfig.spec.json', path: '/include', reason: 'Specs of the secondary entry points and the global test setup' },
+  { file: 'projects/ng-base/tsconfig.lib.json', path: '/exclude', kind: 'changed', reason: 'The global test setup is no library source' },
+  { file: 'projects/ng-base/tsconfig.spec.json', path: '/include', kind: 'changed', reason: 'The global test setup (fake-indexeddb for the offline sync tests)' },
   { file: 'projects/ng-base/tsconfig.spec.json', path: '/compilerOptions/types', reason: 'Node types for the server/testing specs and fixtures' },
-  // ng-package.json
+  // library package.json: the published manifest of @lenne.tech/ng-base
+  { file: 'projects/ng-base/package.json', path: '/name', kind: 'changed', reason: 'Published as @lenne.tech/ng-base' },
+  { file: 'projects/ng-base/package.json', path: '/version', kind: 'changed', reason: 'Synced from the root package.json (pnpm run version:sync)' },
+  ...['/description', '/keywords', '/homepage', '/bugs', '/license', '/author', '/repository'].map((path) => ({
+    file: 'projects/ng-base/package.json',
+    path,
+    kind: 'added',
+    reason: 'npm package metadata',
+  })),
   {
-    file: 'projects/ng-base/ng-package.json',
-    path: '/allowedNonPeerDependencies',
-    reason: 'clsx, tailwind-merge, class-variance-authority of the Spartan helm layer are dependencies',
+    file: 'projects/ng-base/package.json',
+    path: '/exports',
+    kind: 'added',
+    reason: 'Secondary entry points (./<entry> → ./<entry>/src/public-api.ts), the theme CSS and the de/en texts',
   },
-  { file: 'projects/ng-base/ng-package.json', path: '/assets', reason: 'Ships the theme CSS, de/en texts, README and CLAUDE.md' },
+  {
+    file: 'projects/ng-base/package.json',
+    path: '/dependencies',
+    kind: 'added',
+    reason: 'cn and class-variance-authority of the Spartan helm layer',
+  },
+  {
+    file: 'projects/ng-base/package.json',
+    path: '/peerDependencies',
+    reason: 'Every package the library imports; the Angular floor stays at the lowest supported minor (raising it is a MINOR for apps)',
+  },
+  { file: 'projects/ng-base/package.json', path: '/peerDependenciesMeta', kind: 'added', reason: 'Peers that only one entry point needs are optional' },
   // .editorconfig is taken over unchanged; CLAUDE.md/AGENTS.md: only the best-practice block is compared.
 ];
 
@@ -154,9 +184,8 @@ try {
   for (const file of [
     'angular.json',
     'tsconfig.json',
-    'projects/ng-base/ng-package.json',
+    'projects/ng-base/package.json',
     'projects/ng-base/tsconfig.lib.json',
-    'projects/ng-base/tsconfig.lib.prod.json',
     'projects/ng-base/tsconfig.spec.json',
     'projects/playground/tsconfig.app.json',
     'projects/playground/tsconfig.spec.json',
@@ -170,18 +199,22 @@ try {
   }
   compareText('.editorconfig', join(ref, '.editorconfig'), join(root, '.editorconfig'));
 
-  // Secondary entry points follow the same pattern as the generated library: <entry>/ng-package.json → src/public-api.ts.
-  for (const entry of ENTRIES) {
-    const dir = join(root, 'projects/ng-base', entry);
-    const manifest = existsSync(join(dir, 'ng-package.json')) ? readJson(join(dir, 'ng-package.json')) : null;
-    if (manifest?.lib?.entryFile !== 'src/public-api.ts') errors.push(`projects/ng-base/${entry}/ng-package.json: lib.entryFile must be src/public-api.ts`);
-    if (!existsSync(join(dir, 'src/public-api.ts'))) errors.push(`projects/ng-base/${entry}/src/public-api.ts missing`);
-    if (!existsSync(join(dir, 'src/lib'))) errors.push(`projects/ng-base/${entry}/src/lib missing`);
+  // Secondary entry points follow the same pattern as the generated library: `./<entry>` → `./<entry>/src/public-api.ts`.
+  if (!ENTRIES.length) errors.push('projects/ng-base/package.json: no secondary entry point in exports');
+  for (const { name, target } of ENTRIES) {
+    if (target !== `./${name}/src/public-api.ts`) errors.push(`projects/ng-base/package.json exports["./${name}"]: must be ./${name}/src/public-api.ts (is ${target})`);
+    if (!existsSync(join(LIBRARY, name, 'src/public-api.ts'))) errors.push(`projects/ng-base/${name}/src/public-api.ts missing`);
+    if (!existsSync(join(LIBRARY, name, 'src/lib'))) errors.push(`projects/ng-base/${name}/src/lib missing`);
   }
-  if (!existsSync(join(root, 'projects/ng-base/src/public-api.ts'))) errors.push('projects/ng-base/src/public-api.ts missing');
+  if (!existsSync(join(LIBRARY, 'src/public-api.ts'))) errors.push('projects/ng-base/src/public-api.ts missing');
+
+  // ng-packagr leftovers: the lt CLI would read an ng-package.json next to the exports and warn about a half migration.
+  const walk = (dir) => readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? walk(join(dir, name)) : [join(dir, name)]));
+  for (const file of walk(LIBRARY).filter((path) => /(^|\/)(ng-package\.json|tsconfig\.lib\.prod\.json)$/.test(path))) {
+    errors.push(`${file.slice(root.length + 1)}: ng-packagr leftover (the library builds with @angular/build:library)`);
+  }
 
   // Own components: template in an own .html file (helm layer excluded).
-  const walk = (dir) => readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? walk(join(dir, name)) : [join(dir, name)]));
   for (const file of walk(join(root, 'projects')).filter((path) => path.endsWith('.ts') && !path.includes('/helm/') && !path.endsWith('.spec.ts'))) {
     const source = readFileSync(file, 'utf8');
     if (/@Component\(\{[\s\S]*?\btemplate\s*:/.test(source)) errors.push(`${file.slice(root.length + 1)}: inline template (use templateUrl)`);

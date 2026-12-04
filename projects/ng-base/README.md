@@ -43,9 +43,9 @@ pnpm add modern-screenshot        # optional: screenshots of the bug reporter (/
 pnpm add -D @playwright/test      # optional: /testing
 ```
 
-Peers: `@angular/*` `^22.2`, `@angular/cdk` `^22.2`, `@spartan-ng/brain` `>=1.9 <2`, `@ng-icons/core` + `@ng-icons/lucide` `>=36`,
+Peers: `@angular/*` `^22.2`, `@angular/cdk` `^22.2`, `@spartan-ng/brain` `>=1.11.2 <2`, `@ng-icons/core` + `@ng-icons/lucide` `>=36`,
 `rxjs` `^7.8`, `better-auth` `>=1.7.16 <1.8.0` (lock-step with nest-server), optional `@better-auth/passkey` (same range),
-`tus-js-client` `>=4`, `modern-screenshot` `>=4.6`, `@playwright/test`. Dependencies: `clsx`, `tailwind-merge`, `class-variance-authority`.
+`tus-js-client` `>=4`, `modern-screenshot` `>=4.6`, `@playwright/test`. Dependencies: `cn`, `class-variance-authority`.
 
 ## Setup
 
@@ -385,8 +385,9 @@ session taken from the answer, `setUser()` keeping the transport for the same us
 ## Vendor mode
 
 `lt fullstack init --frontend angular` vendors `projects/ng-base/` into `projects/app/src/core/` (without specs,
-`test-setup.ts`, the library `package.json`/tsconfigs and the library README/CLAUDE.md). Every `ng-package.json` is kept:
-the CLI derives one `tsconfig` `paths` entry per entry point from its `lib.entryFile`, e.g. `@lenne.tech/ng-base` →
+`test-setup.ts`, the library `package.json`/tsconfigs and the library README/CLAUDE.md) and writes the library's
+`package.json#exports` verbatim into `src/core/ng-base.exports.json`. The CLI derives one `tsconfig` `paths` entry per
+TS target of these exports, e.g. `@lenne.tech/ng-base` →
 `src/core/src/public-api.ts`, `@lenne.tech/ng-base/auth` → `src/core/auth/src/public-api.ts`,
 `@lenne.tech/ng-base/ui/provide` → `src/core/ui/provide/src/public-api.ts` (see `VENDOR.md` in `src/core/`). Imports
 therefore stay the same in both modes. Entry points import each other only through the package specifier.

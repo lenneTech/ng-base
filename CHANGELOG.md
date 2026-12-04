@@ -8,6 +8,54 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [Unreleased]
+
+ng-base is built with the library builder of Angular CLI 22.3 (`@angular/build:library`) and its Spartan helm layer is
+regenerated from the Spartan 1.11.2 templates. Apps have to act on two things, hence a MINOR release: the peer
+`@spartan-ng/brain` is now `>=1.11.2`, and vendor mode needs lt CLI 1.61.3 and lt-dev 8.42.3 before the sync; see
+[migration-guides/22.1.x-to-22.2.0.md](migration-guides/22.1.x-to-22.2.0.md). Also a sign-out fix and the
+dependency maintenance.
+
+### Breaking
+
+- `/ui`: peer `@spartan-ng/brain` `>=1.11.2 <2.0.0` (was `>=1.9.0 <2.0.0`). The helm layer is regenerated from the
+  `@spartan-ng/cli` 1.11.2 templates (style vega, before 1.9.0) and uses the brain API of that release. The lenne.Tech
+  patches (`aria-invalid` follows the error state, toasts raised before the deferred toaster rendered) are kept.
+- Vendor mode: the library declares its entry points in `projects/ng-base/package.json#exports`
+  (`"./<entry>": "./<entry>/src/public-api.ts"`); the `ng-package.json` files are gone. The lt CLI derives the vendored
+  `tsconfig` paths from these exports from 1.61.3 on and writes `src/core/ng-base.exports.json` instead of
+  keeping `ng-package.json` files; the lt-dev plugin's core sync reads them from 8.42.3 on. Older versions
+  of either cannot vendor or sync 22.2.0.
+
+### Changed
+
+- Build: `@angular/build:library` instead of ng-packagr (Angular CLI 22.3 generates libraries only with it). The
+  published package keeps its `exports` map, entry bundles and typings; `tslib` is no longer a dependency (no bundle
+  imported it). The workspace follows the 22.3 scaffold again (`sourceRoot: projects/ng-base`, no
+  `tsconfig.lib.prod.json`), and `pnpm run check:baseline` checks the entry points against `package.json#exports` and
+  fails on a leftover `ng-package.json`.
+- `/ui`: `cn` (shadcn's drop-in for `clsx` + `tailwind-merge`) replaces `clsx` and `tailwind-merge` as a dependency;
+  `hlm()` and `classes()` keep their signatures. The Spartan templates bring fixes to the date pickers, pagination,
+  sidebar service, radio group, input OTP and the `aria-invalid`/`aria-describedby` inputs of input and textarea.
+- Tests: `pnpm test` runs the 26 specs of the primary entry point (`projects/ng-base/src/lib/**`) again. The test
+  include `../**/*.spec.ts` relative to `projects/ng-base/src` had left them out of every run; they pass.
+- Dependencies: Angular 22.3.0 (peers stay `^22.2.0`), `@spartan-ng/brain` 1.11.2, `better-auth` and
+  `@better-auth/passkey` 1.7.29 (development; the peer range stays `>=1.7.16 <1.8.0`), `@ng-icons/*` 36.2.0, and in
+  development oxfmt 0.81.0 (formats Angular templates), oxlint 1.96.0, vitest 5.1.2, `@playwright/test` 1.65.2,
+  `@types/node` 24.19.4. Root `engines.node` `^22.23.5 || ^24.22.3 || >=26.13.1`, as in the starters.
+
+### Fixed
+
+- `/auth/provide`, `/auth`: a sign-out stays a sign-out when a session check answers late. `validateSession()` (app
+  start, layouts, callback and passkey pages), `loadSessionUser()` and the JWT requests wrote the answer of a
+  `GET /iam/get-session` or `GET /iam/token` sent while the session was still alive even when it arrived after
+  `signOut()`: the `lt-auth-state` cookie held the user again, the next full load of `/auth/login` was sent to the app
+  by the SSR guest guard and the page showed a signed-in shell for a dead session (in JWT mode the window is wider,
+  since the bearer is awaited before get-session goes out). Such answers are now dropped once the session ended or
+  changed hands (`clearUser()`, `signOut()`, a sign-in as another user), and a late "no session" answer no longer signs
+  out a user who signed in meanwhile. Updates of the same user (`setUser({ ...user, twoFactorEnabled })`) keep JWT
+  refreshes in flight. Apps take it over as is.
+
 ## [22.1.5] - 2026-11-26
 
 A toast raised before the deferred toaster has rendered is no longer lost, for example the warning of a page that

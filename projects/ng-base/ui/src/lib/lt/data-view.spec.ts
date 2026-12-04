@@ -24,9 +24,7 @@ const ORDERS: Order[] = [
         <ng-template ltDataViewTile let-item let-index="index">
           <article class="tile">{{ index }}: {{ item.customer }}</article>
         </ng-template>
-        <ng-template ltDataViewCell="customer" let-value="value"
-          ><strong>{{ value }}</strong></ng-template
-        >
+        <ng-template ltDataViewCell="customer" let-value="value"><strong>{{ value }}</strong></ng-template>
       }
     </lt-data-view>
   `,
