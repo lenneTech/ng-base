@@ -8,7 +8,7 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
-## [Unreleased]
+## [22.2.1] - 2026-12-05
 
 The build identity carries the build number, the CI pipeline counter, next to the commit: `/api/build-identity` reports
 the version as `<Major>.<Minor>.<Build>`, as nuxt-base-starter and nest-server 12.14.0 do. Built and tested against
