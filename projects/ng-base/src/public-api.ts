@@ -7,6 +7,7 @@
  */
 export { isLtAbsoluteUrl, LtApiUrlService, resolveLtApiBaseUrl } from './lib/api-url';
 export type { LtApiUrlInputs, LtApiUrlResolution, LtRenderScope } from './lib/api-url';
+export { composeLtVersion, normalizeLtBuildNumber } from './lib/build-version';
 export { LtCookieService, parseLtCookies } from './lib/cookie';
 export type { LtCookieOptions } from './lib/cookie';
 export { ltArrayBufferToBase64Url, ltBase64UrlToUint8Array, ltSha256 } from './lib/crypto';

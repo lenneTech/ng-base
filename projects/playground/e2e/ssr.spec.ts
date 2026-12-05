@@ -18,7 +18,13 @@ test('HTML carries the public runtime config, never the server-only API URL', as
   const html = await response.text();
 
   const config = runtimeConfigOf(html);
-  expect(config).toMatchObject({ apiUrl: API_URL, appCommit: BUILD_IDENTITY.commit, appVersion: BUILD_IDENTITY.version, siteUrl: SITE_URL });
+  expect(config).toMatchObject({
+    apiUrl: API_URL,
+    appBuild: BUILD_IDENTITY.build,
+    appCommit: BUILD_IDENTITY.commit,
+    appVersion: BUILD_IDENTITY.version,
+    siteUrl: SITE_URL,
+  });
   // JWT runs talk to the API through the SSR proxy (`NG_PUBLIC_API_PROXY=true`).
   expect(config['apiProxy'] ?? null).toBe(AUTH_MODE === 'jwt' ? true : null);
   expect(html).not.toContain(SERVER_API_URL);
@@ -73,7 +79,7 @@ test('HTML responses carry the security and cache headers', async ({ request }) 
 test('build identity and security.txt', async ({ request }) => {
   const identity = await request.get(`${SITE_URL}/api/build-identity`);
   expect(identity.headers()['cache-control']).toBe('no-store');
-  expect(await identity.json()).toEqual(BUILD_IDENTITY);
+  expect(await identity.json()).toEqual({ build: BUILD_IDENTITY.build, commit: BUILD_IDENTITY.commit, version: '22.0.1875' });
 
   const securityTxt = await request.get(`${SITE_URL}/.well-known/security.txt`);
   expect(securityTxt.status()).toBe(200);

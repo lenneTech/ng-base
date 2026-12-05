@@ -192,22 +192,35 @@ describe('resolveLtBuildCommit()', () => {
 });
 
 describe('ltBuildIdentity()', () => {
-  it('answers GET /api/build-identity with { commit, version } as JSON, no-store', () => {
+  it('answers GET /api/build-identity with { build, commit, version } as JSON, no-store', () => {
     const { next, state } = run(ltBuildIdentity({ env: { APP_VERSION_COMMIT: 'abc1234', NG_PUBLIC_APP_VERSION: '1.2.3' } }), { url: '/api/build-identity' });
     expect(next).not.toHaveBeenCalled();
     expect(state.statusCode).toBe(200);
     expect(state.headers.get('content-type')).toBe('application/json; charset=utf-8');
     expect(state.headers.get('cache-control')).toBe('no-store');
-    expect(JSON.parse(state.body ?? '')).toEqual({ commit: 'abc1234', version: '1.2.3' });
+    expect(JSON.parse(state.body ?? '')).toEqual({ build: '', commit: 'abc1234', version: '1.2.3' });
+  });
+
+  it('reports the build number and the version as <Major>.<Minor>.<Build>', () => {
+    const body = (env: Record<string, string>, version?: string) => JSON.parse(run(ltBuildIdentity({ env, version }), { url: '/api/build-identity' }).state.body ?? '');
+    expect(body({ APP_VERSION_BUILD: '1875', APP_VERSION_COMMIT: 'abc1234', NG_PUBLIC_APP_VERSION: '1.2.3' })).toEqual({
+      build: '1875',
+      commit: 'abc1234',
+      version: '1.2.1875',
+    });
+    expect(body({ APP_VERSION_BUILD: '12', NG_PUBLIC_APP_BUILD: '' }, '2.0.0')).toEqual({ build: '12', commit: 'unknown', version: '2.0.12' });
+    expect(body({ NG_PUBLIC_APP_BUILD: '7' })).toEqual({ build: '7', commit: 'unknown', version: '0.0.7' });
+    expect(body({ APP_VERSION_BUILD: 'abc' }, '2.0.0')).toEqual({ build: '', commit: 'unknown', version: '2.0.0' });
   });
 
   it('ignores the query string', () => {
     const { state } = run(ltBuildIdentity({ env: {} }), { url: '/api/build-identity?ts=1' });
-    expect(JSON.parse(state.body ?? '')).toEqual({ commit: 'unknown', version: '0.0.0' });
+    expect(JSON.parse(state.body ?? '')).toEqual({ build: '', commit: 'unknown', version: '0.0.0' });
   });
 
   it('prefers options.version over NG_PUBLIC_APP_VERSION and defaults to 0.0.0', () => {
     expect(JSON.parse(run(ltBuildIdentity({ env: { NG_PUBLIC_APP_VERSION: '1.0.0' }, version: '2.0.0' }), { url: '/api/build-identity' }).state.body ?? '')).toEqual({
+      build: '',
       commit: 'unknown',
       version: '2.0.0',
     });

@@ -73,7 +73,7 @@ export const appConfig: ApplicationConfig = {
 ```ts
 app.use(ltSecurityHeaders());
 app.use(ltSecurityTxt()); // only where somebody reads the contact address
-app.use(ltBuildIdentity()); // GET /api/build-identity
+app.use(ltBuildIdentity()); // GET /api/build-identity → { build, commit, version }
 app.use(ltApiProxy()); // /api/* → NG_API_URL, only with NG_PUBLIC_API_PROXY=true
 app.use(express.static(browserDistFolder, { index: false, maxAge: '1y', redirect: false }));
 app.use(ltAngularRequestHandler(new AngularNodeAppEngine(), { appVersion: packageJson.version }));
@@ -134,6 +134,7 @@ it and appears once it has rendered.
 | `NG_PUBLIC_LT_<FEATURE>_<OPTION>`                                     | public                 | Feature options, e.g. `NG_PUBLIC_LT_TUS_DEFAULT_ENDPOINT`, `NG_PUBLIC_LT_AUTH_LOGIN_PATH`, `NG_PUBLIC_LT_AUTH_SYSTEM_SETUP_ENABLED` |
 | `NG_LT_SECURITY_TXT_*`                                                | server                 | `CONTACT`, `HOSTS`, `POLICY`, `PREFERRED_LANGUAGES`, `VALID_DAYS`                                                                   |
 | `NG_PUBLIC_APP_COMMIT`, `APP_VERSION_COMMIT`, `NG_PUBLIC_APP_VERSION` | server                 | Build identity                                                                                                                      |
+| `NG_PUBLIC_APP_BUILD`, `APP_VERSION_BUILD`                            | server                 | Build number (CI pipeline counter): `/api/build-identity` reports `<Major>.<Minor>.<Build>`, `appBuild` in the runtime config       |
 
 Without SSR (static hosting, foreign backend) pass the values in code: `provideLtNgBase({ runtime: { apiUrl: '…' } })`.
 

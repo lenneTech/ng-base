@@ -1,5 +1,12 @@
 import { makeEnvironmentProviders, type EnvironmentProviders } from '@angular/core';
-import { LT_SERVER_RUNTIME_CONFIG, type LtPublicFeatureConfig, type LtRequestContext, type LtRuntimeConfig, type LtServerRuntimeConfig } from '@lenne.tech/ng-base';
+import {
+  LT_SERVER_RUNTIME_CONFIG,
+  normalizeLtBuildNumber,
+  type LtPublicFeatureConfig,
+  type LtRequestContext,
+  type LtRuntimeConfig,
+  type LtServerRuntimeConfig,
+} from '@lenne.tech/ng-base';
 
 /** Environment map (`process.env` shape). */
 export type LtEnv = Record<string, string | undefined>;
@@ -53,6 +60,7 @@ export function toLtEnvKey(camel: string): string {
  * | `NG_PUBLIC_API_PROXY` | `apiProxy` (`true`/`false`; unset = `null`) |
  * | `NG_PUBLIC_APP_ENV` | `appEnv` |
  * | `NG_PUBLIC_APP_COMMIT`, fallback `APP_VERSION_COMMIT` | `appCommit` |
+ * | `NG_PUBLIC_APP_BUILD`, fallback `APP_VERSION_BUILD` (digits only) | `appBuild` |
  * | `NG_PUBLIC_APP_VERSION` | `appVersion` (or `options.appVersion`) |
  * | `NG_PUBLIC_LT_<FEATURE>_<OPTION>` | `lt.<feature>.<option>` (see {@link LT_RUNTIME_FEATURE_KEYS}) |
  *
@@ -90,9 +98,11 @@ export function readLtRuntimeConfigFromEnv(env: LtEnv = processEnv(), options: L
   }
   const apiProxy = parseLtEnvValue(value('NG_PUBLIC_API_PROXY'), 'boolean') as boolean | undefined;
   const commit = [value('NG_PUBLIC_APP_COMMIT'), value('APP_VERSION_COMMIT')].find((candidate) => candidate && candidate !== 'unknown');
+  const build = resolveLtBuildNumber(env);
   const publicConfig: Partial<LtRuntimeConfig> = {
     apiProxy,
     apiUrl: value('NG_PUBLIC_API_URL'),
+    appBuild: build || undefined,
     appCommit: commit ?? 'unknown',
     appEnv: value('NG_PUBLIC_APP_ENV'),
     appVersion: options.appVersion ?? value('NG_PUBLIC_APP_VERSION'),
@@ -102,6 +112,18 @@ export function readLtRuntimeConfigFromEnv(env: LtEnv = processEnv(), options: L
     storagePrefix: value('NG_PUBLIC_STORAGE_PREFIX'),
   };
   return { public: { ...publicConfig, ...options.extend?.(env) }, serverApiUrl: value('NG_API_URL') ?? '' };
+}
+
+/**
+ * Build number of the running build (the CI pipeline counter): `NG_PUBLIC_APP_BUILD`, else `APP_VERSION_BUILD`, else
+ * `''`; digits only.
+ *
+ * Same order and same reason as the commit: a platform that manages the `NG_PUBLIC_*` variables may export the public
+ * one blank, while the prefix-free `APP_VERSION_BUILD` (the Docker build arg of the cluster deploy pipeline and the
+ * lt-monorepo CI) stays intact.
+ */
+export function resolveLtBuildNumber(env: LtEnv = processEnv()): string {
+  return normalizeLtBuildNumber(env['NG_PUBLIC_APP_BUILD']) || normalizeLtBuildNumber(env['APP_VERSION_BUILD']);
 }
 
 /** Options of {@link readLtRuntimeConfigFromEnv} / {@link readLtRequestContext}. */

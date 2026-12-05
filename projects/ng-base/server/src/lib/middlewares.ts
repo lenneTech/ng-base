@@ -1,8 +1,10 @@
 /// <reference types="node" />
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { composeLtVersion } from '@lenne.tech/ng-base';
+
 import { resolveSecurityTxt, SECURITY_TXT_DEFAULT_CONTACT, SECURITY_TXT_DEFAULT_LANGUAGES, SECURITY_TXT_DEFAULT_VALID_DAYS, SECURITY_TXT_PATH } from './security-txt';
-import { readLtRuntimeConfigFromEnv, type LtEnv } from './runtime-env';
+import { readLtRuntimeConfigFromEnv, resolveLtBuildNumber, type LtEnv } from './runtime-env';
 
 /** Express-compatible middleware (`(req, res, next)`), also usable with plain `node:http`. */
 export type LtNodeMiddleware = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void;
@@ -127,7 +129,10 @@ export function ltSecurityTxt(options: LtSecurityTxtHandlerOptions = {}): LtNode
 export interface LtBuildIdentityOptions {
   /** Route (default `/api/build-identity`). */
   path?: string;
-  /** App version (default `NG_PUBLIC_APP_VERSION`, else `0.0.0`). */
+  /**
+   * App version (default `NG_PUBLIC_APP_VERSION`, else `0.0.0`). With a build number (`NG_PUBLIC_APP_BUILD`, else
+   * `APP_VERSION_BUILD`) the answer reports it as `<Major>.<Minor>.<Build>`.
+   */
   version?: string;
   /** Environment (default `process.env`). */
   env?: LtEnv;
@@ -143,7 +148,11 @@ export function resolveLtBuildCommit(env: LtEnv = processEnv()): string {
   return 'unknown';
 }
 
-/** `GET /api/build-identity` → `{ commit, version }` (no-store), used by the admin system page to detect drift. */
+/**
+ * `GET /api/build-identity` → `{ build, commit, version }` (no-store), used by the admin system page. The commit is what
+ * the drift check compares with the API's; `version` is the one people read, `<Major>.<Minor>.<Build>` with the build
+ * number (the CI pipeline counter, see {@link resolveLtBuildNumber}), otherwise the version unchanged and `build` `''`.
+ */
 export function ltBuildIdentity(options: LtBuildIdentityOptions = {}): LtNodeMiddleware {
   const path = options.path ?? '/api/build-identity';
   return (req, res, next) => {
@@ -155,7 +164,9 @@ export function ltBuildIdentity(options: LtBuildIdentityOptions = {}): LtNodeMid
     res.statusCode = 200;
     res.setHeader('content-type', 'application/json; charset=utf-8');
     res.setHeader('cache-control', 'no-store');
-    res.end(JSON.stringify({ commit: resolveLtBuildCommit(env), version: options.version ?? env['NG_PUBLIC_APP_VERSION'] ?? '0.0.0' }));
+    const build = resolveLtBuildNumber(env);
+    const version = composeLtVersion(options.version ?? env['NG_PUBLIC_APP_VERSION'] ?? '0.0.0', build);
+    res.end(JSON.stringify({ build, commit: resolveLtBuildCommit(env), version }));
   };
 }
 

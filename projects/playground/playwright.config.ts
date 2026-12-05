@@ -92,6 +92,7 @@ export default defineConfig({
         NG_PUBLIC_API_URL: API_URL,
         // Stage name as nest-server's NODE_ENV block; turns the bug reporter on (it is off in production).
         NG_PUBLIC_APP_ENV: 'e2e',
+        APP_VERSION_BUILD: BUILD_IDENTITY.build,
         NG_PUBLIC_APP_COMMIT: BUILD_IDENTITY.commit,
         NG_PUBLIC_APP_VERSION: BUILD_IDENTITY.version,
         NG_PUBLIC_SITE_URL: SITE_URL,

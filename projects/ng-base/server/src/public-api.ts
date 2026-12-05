@@ -18,7 +18,15 @@ export {
   resolveLtBuildCommit,
 } from './lib/middlewares';
 export type { LtBuildIdentityOptions, LtNodeMiddleware, LtSecurityTxtHandlerOptions } from './lib/middlewares';
-export { LT_RUNTIME_FEATURE_KEYS, parseLtEnvValue, provideLtServerRuntimeConfig, readLtRequestContext, readLtRuntimeConfigFromEnv, toLtEnvKey } from './lib/runtime-env';
+export {
+  LT_RUNTIME_FEATURE_KEYS,
+  parseLtEnvValue,
+  provideLtServerRuntimeConfig,
+  readLtRequestContext,
+  readLtRuntimeConfigFromEnv,
+  resolveLtBuildNumber,
+  toLtEnvKey,
+} from './lib/runtime-env';
 export type { LtEnv, LtRuntimeEnvOptions } from './lib/runtime-env';
 export {
   allowedRequestOrigin,

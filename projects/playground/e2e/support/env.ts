@@ -23,8 +23,12 @@ export const SERVER_API_URL = 'http://127.0.0.1:3000';
 /** Own database of the run, dropped before the API starts. Never point this at another database. */
 export const E2E_DB_NAME = 'ng-base-playground-e2e';
 export const E2E_DB_URI = `mongodb://127.0.0.1/${E2E_DB_NAME}`;
-/** Build identity the SSR server reports (`/api/build-identity`). */
-export const BUILD_IDENTITY = { commit: 'e2e-commit', version: '22.0.0-e2e' };
+/**
+ * Build values the SSR server gets: `NG_PUBLIC_APP_COMMIT`, `NG_PUBLIC_APP_VERSION` and the build number through the
+ * prefix-free `APP_VERSION_BUILD` (the Docker build arg of the lt pipelines). `/api/build-identity` reports the version as
+ * `<Major>.<Minor>.<Build>`.
+ */
+export const BUILD_IDENTITY = { build: '1875', commit: 'e2e-commit', version: '22.0.0-e2e' };
 /**
  * API log of the run (`.e2e-logs/api-<mode>.log`, stdout and stderr of nest-server-starter, every log level in its e2e
  * env). `api-log.check.ts` runs after all specs and fails on a JWKS error, i.e. on a JWT the app sent that the API

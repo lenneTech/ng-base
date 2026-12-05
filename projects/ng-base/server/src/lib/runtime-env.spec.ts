@@ -1,7 +1,15 @@
 import { TestBed } from '@angular/core/testing';
 import { LT_RUNTIME_CONFIG_DEFAULTS, LT_SERVER_RUNTIME_CONFIG, mergeLtRuntimeConfig } from '@lenne.tech/ng-base';
 
-import { LT_RUNTIME_FEATURE_KEYS, parseLtEnvValue, provideLtServerRuntimeConfig, readLtRequestContext, readLtRuntimeConfigFromEnv, toLtEnvKey } from './runtime-env';
+import {
+  LT_RUNTIME_FEATURE_KEYS,
+  parseLtEnvValue,
+  provideLtServerRuntimeConfig,
+  readLtRequestContext,
+  readLtRuntimeConfigFromEnv,
+  resolveLtBuildNumber,
+  toLtEnvKey,
+} from './runtime-env';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -112,6 +120,7 @@ describe('readLtRuntimeConfigFromEnv()', () => {
       NG_API_URL: 'http://api.internal:3000',
       NG_PUBLIC_API_PROXY: 'true',
       NG_PUBLIC_API_URL: 'https://api.example.com',
+      NG_PUBLIC_APP_BUILD: '1875',
       NG_PUBLIC_APP_COMMIT: 'abc1234',
       NG_PUBLIC_APP_ENV: 'develop',
       NG_PUBLIC_APP_VERSION: '1.2.3',
@@ -123,6 +132,7 @@ describe('readLtRuntimeConfigFromEnv()', () => {
       public: {
         apiProxy: true,
         apiUrl: 'https://api.example.com',
+        appBuild: '1875',
         appCommit: 'abc1234',
         appEnv: 'develop',
         appVersion: '1.2.3',
@@ -150,6 +160,7 @@ describe('readLtRuntimeConfigFromEnv()', () => {
     expect(config.public.storagePrefix).toBeUndefined();
     expect(config.public.appEnv).toBeUndefined();
     expect(config.public.appVersion).toBeUndefined();
+    expect(config.public.appBuild).toBeUndefined();
     expect(config.public.apiProxy).toBeUndefined();
     expect(config.public.lt).toEqual({});
     expect(config.serverApiUrl).toBe('');
@@ -187,6 +198,24 @@ describe('readLtRuntimeConfigFromEnv()', () => {
     it('is "unknown" when nothing usable is set', () => {
       expect(readLtRuntimeConfigFromEnv({}).public.appCommit).toBe('unknown');
       expect(readLtRuntimeConfigFromEnv({ APP_VERSION_COMMIT: 'unknown', NG_PUBLIC_APP_COMMIT: 'unknown' }).public.appCommit).toBe('unknown');
+    });
+  });
+
+  describe('appBuild', () => {
+    it('uses NG_PUBLIC_APP_BUILD first, then the prefix-free APP_VERSION_BUILD', () => {
+      expect(readLtRuntimeConfigFromEnv({ APP_VERSION_BUILD: '12', NG_PUBLIC_APP_BUILD: '1875' }).public.appBuild).toBe('1875');
+      expect(readLtRuntimeConfigFromEnv({ APP_VERSION_BUILD: '12' }).public.appBuild).toBe('12');
+    });
+
+    it('falls back when a platform blanked the public variable or it holds no number', () => {
+      expect(readLtRuntimeConfigFromEnv({ APP_VERSION_BUILD: '12', NG_PUBLIC_APP_BUILD: '' }).public.appBuild).toBe('12');
+      expect(readLtRuntimeConfigFromEnv({ APP_VERSION_BUILD: '12', NG_PUBLIC_APP_BUILD: 'abc' }).public.appBuild).toBe('12');
+    });
+
+    it('stays undefined without a build number, and the version is not composed into appVersion', () => {
+      expect(readLtRuntimeConfigFromEnv({}).public.appBuild).toBeUndefined();
+      expect(readLtRuntimeConfigFromEnv({ APP_VERSION_BUILD: 'x', NG_PUBLIC_APP_BUILD: ' ' }).public.appBuild).toBeUndefined();
+      expect(readLtRuntimeConfigFromEnv({ APP_VERSION_BUILD: '12', NG_PUBLIC_APP_VERSION: '1.2.3' }).public.appVersion).toBe('1.2.3');
     });
   });
 
@@ -333,5 +362,20 @@ describe('provideLtServerRuntimeConfig()', () => {
     TestBed.configureTestingModule({ providers: [provideLtServerRuntimeConfig()] });
     vi.stubEnv('NG_API_URL', 'http://late.internal:3000');
     expect(TestBed.inject(LT_SERVER_RUNTIME_CONFIG)?.serverApiUrl).toBe('http://late.internal:3000');
+  });
+});
+
+describe('resolveLtBuildNumber()', () => {
+  it('uses NG_PUBLIC_APP_BUILD, then APP_VERSION_BUILD, then ""', () => {
+    expect(resolveLtBuildNumber({ APP_VERSION_BUILD: '12', NG_PUBLIC_APP_BUILD: '1875' })).toBe('1875');
+    expect(resolveLtBuildNumber({ APP_VERSION_BUILD: ' 12 ' })).toBe('12');
+    expect(resolveLtBuildNumber({ APP_VERSION_BUILD: '12', NG_PUBLIC_APP_BUILD: '' })).toBe('12');
+    expect(resolveLtBuildNumber({ APP_VERSION_BUILD: '1.0', NG_PUBLIC_APP_BUILD: 'unknown' })).toBe('');
+    expect(resolveLtBuildNumber({})).toBe('');
+  });
+
+  it('reads process.env by default', () => {
+    vi.stubEnv('APP_VERSION_BUILD', '99');
+    expect(resolveLtBuildNumber()).toBe('99');
   });
 });

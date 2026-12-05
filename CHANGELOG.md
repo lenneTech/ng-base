@@ -8,6 +8,28 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [Unreleased]
+
+The build identity carries the build number, the CI pipeline counter, next to the commit: `/api/build-identity` reports
+the version as `<Major>.<Minor>.<Build>`, as nuxt-base-starter and nest-server 12.14.0 do. Built and tested against
+Angular 22.3.2. Apps take it over as is.
+
+### Added
+
+- `/server`: `ltBuildIdentity()` answers `{ build, commit, version }`. `build` is the build number from
+  `NG_PUBLIC_APP_BUILD`, else the prefix-free `APP_VERSION_BUILD` (the Docker build arg of the cluster deploy
+  pipeline and the lt-monorepo CI; a platform may blank the public variable), digits only, `''` without one. With a build number
+  `version` becomes `<Major>.<Minor>.<Build>` (`1.4.0` and build `1875` → `1.4.1875`); without one it stays as before.
+  The commit stays what the drift check compares. New: `resolveLtBuildNumber()`, and `appBuild` in the runtime config
+  (`readLtRuntimeConfigFromEnv()`).
+- `@lenne.tech/ng-base`: `composeLtVersion(version, build)` and `normalizeLtBuildNumber(value)`, for an app that
+  shows the version from the runtime config.
+
+### Changed
+
+- Dependencies: Angular 22.3.2 (`@angular/cdk` and the framework packages; `@angular/cli`, `@angular/build` and
+  `@angular/ssr` stay on 22.3.0, the latest). The peers stay `^22.2.0`.
+
 ## [22.2.0] - 2026-12-05
 
 ng-base is built with the library builder of Angular CLI 22.3 (`@angular/build:library`) and its Spartan helm layer is

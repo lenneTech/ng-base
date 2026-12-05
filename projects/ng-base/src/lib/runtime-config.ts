@@ -31,6 +31,11 @@ export interface LtPublicFeatureConfig {
  */
 export interface LtRuntimeConfig {
   [key: string]: unknown;
+  /**
+   * Build number of the running build, the CI pipeline counter (`NG_PUBLIC_APP_BUILD`, fallback `APP_VERSION_BUILD`),
+   * digits only; unset without one. `composeLtVersion(appVersion, appBuild)` gives the version people read.
+   */
+  appBuild?: string;
   /** Commit of the running build (`NG_PUBLIC_APP_COMMIT`, fallback `APP_VERSION_COMMIT`), `unknown` when unset. */
   appCommit?: string;
   /**
