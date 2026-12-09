@@ -54,7 +54,7 @@ for (const asset of [
 const PEERS = {
   '@better-auth/passkey': '>=1.7.16 <1.8.0',
   '@playwright/test': '>=1.0.0',
-  // The helm layer is generated from the Spartan CLI templates of this version (scripts/generate-helm.mjs).
+  // The lowest brain release the generated helm layer runs against (CLI template version: scripts/generate-helm.mjs).
   '@spartan-ng/brain': '>=1.11.2 <2.0.0',
   'better-auth': '>=1.7.16 <1.8.0',
   // The /ui styles and the lt-* components are Tailwind 4 classes; the app compiles them (DEV-4079 in nuxt-extensions).

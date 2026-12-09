@@ -11,11 +11,12 @@
  *
  * Usage (the CLI package is only downloaded, never installed into this workspace):
  *
- *   mkdir -p /tmp/spartan && cd /tmp/spartan && npm pack @spartan-ng/cli@1.11.2 && tar xzf spartan-ng-cli-1.11.2.tgz
+ *   mkdir -p /tmp/spartan && cd /tmp/spartan && npm pack @spartan-ng/cli@1.11.3 && tar xzf spartan-ng-cli-1.11.3.tgz
  *   (cd package && npm install --no-save ts-morph@25.0.1 postcss@8 postcss-selector-parser@7 zod@3.25.76 cn@0.5.2 tslib@2)
  *
- * The CLI version and the `@spartan-ng/brain` peer floor (projects/ng-base/package.json, scripts/check-package-manifest.mjs)
- * move together: the templates use the brain API of their own release.
+ * The CLI version is the `@spartan-ng/brain` version the workspace pins (root package.json): the templates use the brain
+ * API of their own release. The peer floor (projects/ng-base/package.json, scripts/check-package-manifest.mjs) follows
+ * only when the templates need brain API the floor lacks; raising it is a MINOR release for apps.
  *   node scripts/generate-helm.mjs --cli /tmp/spartan/package [--style vega] [name …]
  *
  * Without names every helm library listed in `supported-ui-libraries.json` is generated. Existing files in
