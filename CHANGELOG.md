@@ -8,6 +8,29 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [22.2.2] - 2026-12-09
+
+The hover card no longer flickers when it closes, Better Auth moves to 1.7.30 and Spartan brain to 1.11.3, and the
+docs explain how Better Auth's rate limit treats SSR requests. Apps take it over as is.
+
+### Fixed
+
+- `/ui`: the hover card no longer flickers at the end of its closing animation. The helm layer is regenerated from
+  Spartan CLI 1.11.3 (`hlm-hover-card-content` keeps the last frame of its exit animation), and
+  `ui/styles/components/hover-card.css` follows.
+
+### Changed
+
+- Dependencies: better-auth and `@better-auth/passkey` 1.7.30, `@spartan-ng/brain` 1.11.3 (the versions ng-base builds
+  and tests against). The peer ranges stay `>=1.7.16 <1.8.0` and `@spartan-ng/brain >=1.11.2`.
+- Docs: README ("Server-side rendering") and `docs/4.nest-server.md` explain Better Auth's rate limit for SSR requests,
+  which reach the API without the visitor's IP: no Better Auth route in SSR code that every visitor can trigger
+  (nest-server's `GET <basePath>/session` instead), no client IP forwarded from SSR without `trustProxy` and a single
+  replacing address, and `NG_PUBLIC_API_PROXY` off on deployed stages, since `ltApiProxy()` does not pass
+  `X-Forwarded-For` on. ng-base's own SSR requests stay out of Better Auth's limiter; nest-server's own limiter
+  (`IAM_RATE_LIMIT_MAX`) skips their `GET <basePath>/features` by default since 12.15.4 (11.46.14), and a project
+  with its own `skipEndpoints` keeps `/features` in it. The counterpart of the nuxt-extensions note.
+
 ## [22.2.1] - 2026-12-05
 
 The build identity carries the build number, the CI pipeline counter, next to the commit: `/api/build-identity` reports
