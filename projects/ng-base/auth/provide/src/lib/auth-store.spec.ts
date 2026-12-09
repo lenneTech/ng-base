@@ -406,6 +406,21 @@ describe('LtAuthStore — fetchWithAuth()', () => {
     expect(auth.jwtToken()).toBe('eyJ0.fresh.jwt');
   });
 
+  it.each(['cookie', 'jwt'] as const)(
+    'returns a 401 unchanged on the server (%s mode): no bearer, no /token, no session probe, whatever lt-auth-state claims',
+    async (authMode) => {
+      // The request cookie can be forged, and the app server never holds the visitor's session: a JWT request from
+      // here could not succeed and would only fill Better Auth's rate-limit bucket that every visitor's SSR shares.
+      const auth = setup({ cookie: `lt-auth-state=${encodeState({ authMode, user: USER })}`, platform: 'server' });
+      route = () => json({ message: 'Unauthorized' }, 401);
+      const response = await auth.fetchWithAuth(`${API}/measures`);
+      await flush();
+      expect(response.status).toBe(401);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(bearerOf(calls(`${API}/measures`)[0])).toBeNull();
+    },
+  );
+
   it('returns the 401 without retry when no token can be minted', async () => {
     signedIn('jwt');
     const auth = setup();

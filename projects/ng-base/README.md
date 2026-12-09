@@ -275,6 +275,30 @@ Unlike nuxt-extensions, `fetchWithAuth` is anonymous during SSR too (nuxt-extens
 as bearer there): no SSR output depends on one user's token, and a cached route can never serve one user's data to the
 next.
 
+**Rate limits: SSR requests arrive without the visitor's IP.** Over `NG_API_URL` they go straight to the internal
+address, past the reverse proxy, so nothing sets `X-Forwarded-For`. Better Auth then counts them in one rate-limit bucket
+per path for all visitors together (`no-trusted-ip|<path>`; its default in production is 100 requests per 10 s, then
+429), and nest-server's IP-keyed limiters see the app server's address for every one of them. So:
+
+- **Do not call a Better Auth route in SSR code that every visitor can trigger**, such as a guard that asks
+  `<basePath>/get-session` whenever `lt-auth-state` claims a user. That cookie can be forged, so anybody can fill the
+  bucket, and the 429 then hits every visitor's server render. On the server, read the auth state the way
+  `LtAuthStore.validateSession()` does (the cookie only; the browser checks the session). Where the server really needs
+  the session, ask nest-server's `GET <basePath>/session`, which nest-server serves itself, outside Better Auth's limiter.
+- **Do not forward a client IP from SSR yourself** unless the API trusts that hop (nest-server's `trustProxy`) and the
+  header carries exactly one address, taken from the right of the incoming `X-Forwarded-For` and replacing whatever the
+  visitor sent. Otherwise a visitor picks the IP the sign-in protection counts.
+- **Keep `NG_PUBLIC_API_PROXY` off on deployed stages** (`lt dev up` and lt-monorepo set `false`). `ltApiProxy()` does
+  not pass `X-Forwarded-For` on, so with the proxy on every browser request, sign-ins included, reaches the API with the
+  app server's address. The JWT mode needs no proxy since nest-server 12.7.0.
+
+ng-base's own SSR requests stay out of Better Auth's limiter: `validateSession()` sends nothing on the server, and
+`fetchFeatures()` asks `<basePath>/features`, which nest-server serves itself. nest-server's own limiter
+(`betterAuth.rateLimit`, in the starter `IAM_RATE_LIMIT_MAX`) skips `/features` by default since 12.15.4 (11.46.14).
+Before that, or with a `skipEndpoints` of your own (it replaces the default list), it counts that request once per
+render under the app server's address: keep `/features` in the list (`['/session', '/callback', '/features']`).
+Otherwise a 429 there costs the server render its feature flags, and the browser fetches them itself.
+
 ## Texts (de/en)
 
 Library texts are German and English, chosen by the browser language, `LtI18nService.setLocale()` or an app i18n
