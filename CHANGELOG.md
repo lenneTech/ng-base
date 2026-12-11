@@ -8,6 +8,32 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [22.3.0] - 2026-12-11
+
+The session cookie is the default transport and the JWT the API's opt-in, the same as nuxt-extensions 4.1.0. Apps on
+the session cookie do nothing; an app that needs a JWT checks that its API reports `jwt: true` (nest-server 11.13.0 or
+later with `betterAuth.jwt` on; from nest-server 12.16.0 on that is the default only with `cookies: false`). Migration
+guide: [22.2.x → 22.3.0](migration-guides/22.2.x-to-22.3.0.md). Built and tested against Angular 22.3.3 and
+nest-server 12.16.0.
+
+### Changed
+
+- Auth: the httpOnly session cookie is the default transport, and a JWT is the API's explicit opt-in. ng-base asks
+  `GET /iam/token` only when `GET /iam/features` reports `jwt: true` (nest-server with `betterAuth.jwt` on): for the
+  background JWT after a sign-in, the switch to JWT mode on a 401, and `switchToJwtMode()`. A missing flag or a failed
+  features request means no JWT (before: only `jwt: false` did); the JWT decision waits for the flags and requests them
+  when none were asked yet. A JWT in a sign-in answer (nest-server with `cookies: false`) still switches to JWT mode.
+- Auth: an API that reports `jwt: false` has a stored `lt-jwt-token` deleted (live answer or the flags transferred from
+  SSR), and the store goes back to cookie mode, keeping the user.
+- Auth: when the API reports `jwt: true` but `/iam/token` fails with anything but 401 or 403 (another status, an answer
+  without a JWT, a network or CORS error), one console warning names it, instead of a silent fallback to the cookie.
+- Same behaviour as nuxt-extensions; part of the stack-wide decision that nest-server switches JWT off by default
+  (12.16.0: JWT only with `cookies: false` or an explicit `betterAuth.jwt`).
+- Dependencies: Angular 22.3.3 (CLI, build and SSR 22.3.1), `@types/node` 24.19.5, and `css-what` 8.1.0 in the
+  lockfile (three moderate advisories in the SSR and build toolchain). The peer ranges stay as they are. Root
+  `engines.node` `^22.24.0 || ^24.24.0 || >=26.15.0`, the Node security releases nest-server 12.16.0 and the starters
+  require.
+
 ## [22.2.2] - 2026-12-09
 
 The hover card no longer flickers when it closes, Better Auth moves to 1.7.30 and Spartan brain to 1.11.3, and the
