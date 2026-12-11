@@ -180,11 +180,17 @@ transport stays, and any other token is dropped from the answer. `setUser(user)`
 it updates the signed-in user (same `id`, e.g. `twoFactorEnabled` after switching 2FA on); another user starts on the
 cookie session.
 
-**An API without JWT is not asked for one.** When `GET /iam/features` reports `jwt: false` (nest-server with
-`betterAuth.jwt: false`, whose `/iam/token` answers 404), no sign-in, session check or 401 requests `/iam/token`: the app
-stays on the cookie session, and a 401 reaches the caller and the session-loss handling unchanged. There is nothing to
-configure, the API's flags decide; a JWT request at app start waits for a features request still on its way. An API that
-reports `jwt: true`, or no `jwt` at all, is asked as before.
+**The session cookie is the default; a JWT only comes when the API opts in.** ng-base asks `/iam/token` only when
+`GET /iam/features` reports `jwt: true` (nest-server 11.13.0 or later with `betterAuth.jwt` on; from 12.16.0 on the default
+only with `cookies: false`). Then a sign-in fetches a JWT in the
+background as fallback, and a 401 switches to it once. Without that flag (`jwt: false`, no flag, or a failed features
+request) no sign-in, session check or 401 requests `/iam/token`: the app stays on the httpOnly session cookie, and a 401
+reaches the caller and the session-loss handling unchanged. There is nothing to configure in the app, the API's flags
+decide; a JWT request waits for the flags and asks for them when no request ran yet. An API that reports `jwt: false`
+also has a stored `lt-jwt-token` deleted (an earlier setup, another stage on the same domain), and the store goes back to
+the cookie, keeping the user. When the API reports `jwt: true` but `/iam/token` fails with anything but 401 or 403, a
+console warning names the status once (CORS, a proxy, the JWT plugin): a silent fallback hid such a stage for months.
+A JWT in a sign-in answer (nest-server with `cookies: false`) still switches to JWT mode, since the API handed it over.
 
 ### Sign-in through a social provider
 
@@ -227,7 +233,8 @@ Both shapes go to `POST <basePath>/sign-in/social`:
   and redirects to `callbackURL`, where the user arrives through `validateSession()`.
 - **ID token**, for an app inside a host that already knows the user (Microsoft Teams, a native shell). With `idToken`
   the API answers `{ token, user }` at once, without navigation. The service signs the user in like after 2FA: on the
-  cookie session with a JWT from `/iam/token`, or in JWT mode when the API answers a JWT (`cookies: false`). The session
+  cookie session (plus a JWT from `/iam/token` when the API reports `jwt: true`), or in JWT mode when the API answers a
+  JWT (`cookies: false`). The session
   token in that answer is removed. Since nest-server 12.11.0 the API answers `ID_TOKEN_NOT_SUPPORTED` unless the
   provider sets `disableIdTokenSignIn: false`.
 
@@ -372,7 +379,7 @@ Differences to bug.lt 1.6.9:
 ng-base follows nuxt-extensions release for release (last compared: 1.26.0 to 4.0.5). Behaviour that is the same in both
 (2FA and passkey sign-in never expose the session token, one auth fetch with JWT renewal and `basePath`, file URLs on the
 API with `GET /files/id/:id`, TUS on `/tus`, `enableAdmin` off with a warning, error translations that never hold back the
-start, `includeDisabled` for AI prompts, no `/iam/token` against an API that reports `jwt: false`, the JWT of a replaced
+start, `includeDisabled` for AI prompts, `/iam/token` only against an API that reports `jwt: true`, the JWT of a replaced
 session taken from the answer, `setUser()` keeping the transport for the same user) is not listed. What differs on purpose:
 
 - The auth state lives in `LtAuthService` only: `getClient()` is the stateless client. It removes an opaque session token

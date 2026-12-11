@@ -91,10 +91,21 @@ function transferred<T>(key: StateKey<T>, value: T): TransferState {
 
 const bearerOf = (init: RequestInit | undefined) => new Headers(init?.headers).get('Authorization');
 
+/**
+ * The `/iam/features` answer of the fake API, given before `route` is asked: an API with JWT on (`betterAuth.jwt`),
+ * which the JWT tests need, since ng-base asks `/token` only when the API reports `jwt: true`. `null` hands the request
+ * to `route`, for tests that model the flags themselves.
+ */
+let apiFeatures: Record<string, unknown> | null;
+
 beforeEach(() => {
   clearCookies();
+  apiFeatures = { jwt: true };
   route = () => json({});
-  fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(String(input instanceof Request ? input.url : input), init ?? {}));
+  fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    return apiFeatures && url === `${IAM}/features` ? json(apiFeatures) : route(url, init ?? {});
+  });
   vi.stubGlobal('fetch', fetchMock);
 });
 
@@ -826,6 +837,10 @@ describe('LtAuthStore — absolute app URLs', () => {
 });
 
 describe('LtAuthStore — feature flags', () => {
+  beforeEach(() => {
+    apiFeatures = null;
+  });
+
   it('fetches the flags once per burst and keeps them on errors', async () => {
     const auth = setup();
     route = (url) => (url === `${IAM}/features` ? json({ emailVerification: true, passkey: true }) : json({}));
@@ -897,7 +912,122 @@ describe('LtAuthStore — feature flags', () => {
   });
 });
 
+describe('LtAuthStore — JWT only as opt-in of the API (`/iam/features` reports `jwt: true`)', () => {
+  beforeEach(() => {
+    apiFeatures = null;
+  });
+
+  it('asks no /token while the flags carry no jwt: true (missing flag, failed or broken features request)', async () => {
+    const answers: (() => Promise<Response> | Response)[] = [() => json({ passkey: true }), () => json({}, 500), () => Promise.reject(new TypeError('offline'))];
+    for (const features of answers) {
+      TestBed.resetTestingModule();
+      fetchMock.mockClear();
+      signedIn('cookie');
+      route = (url) => {
+        if (url === `${IAM}/features`) {
+          return features();
+        }
+        if (url === `${IAM}/token`) {
+          return json({ token: 'eyJ0.fresh.jwt' });
+        }
+        return url === `${IAM}/get-session` ? json({ session: { id: 's1' }, user: USER }) : json({ message: 'Unauthorized' }, 401);
+      };
+      // No fetchFeatures() first: the JWT decision waits for the flags itself.
+      const auth = setup();
+      await expect(auth.validateSession()).resolves.toBe(true);
+      expect(auth.applyAuthResult({ data: { success: true, user: USER } })).toBe(true);
+      const response = await auth.fetchWithAuth(`${API}/measures`);
+      await expect(auth.switchToJwtMode()).resolves.toBe(false);
+      await flush();
+      expect(response.status).toBe(401);
+      expect(calls(`${API}/measures`)).toHaveLength(1);
+      expect(calls(`${IAM}/token`)).toHaveLength(0);
+      expect(auth.authMode()).toBe('cookie');
+      expect(cookieToken()).toBeNull();
+    }
+  });
+
+  it('drops a stored JWT and goes back to cookie mode once the flags say jwt: false (live answer or SSR transfer), keeping the user', async () => {
+    signedIn('jwt');
+    route = (url) => (url === `${IAM}/features` ? json({ jwt: false }) : json({}));
+    const auth = setup();
+    expect(auth.authMode()).toBe('jwt');
+    await auth.fetchFeatures();
+    expect(cookieToken()).toBeNull();
+    expect(auth.authMode()).toBe('cookie');
+    expect(auth.jwtToken()).toBeNull();
+    expect(cookieState()).toEqual({ authMode: 'cookie', user: USER });
+
+    TestBed.resetTestingModule();
+    signedIn('jwt');
+    const transferredAuth = setup({ providers: [{ provide: TransferState, useFactory: () => transferred(LT_AUTH_FEATURES_STATE_KEY, { jwt: false }) }] });
+    expect(cookieToken()).toBeNull();
+    expect(transferredAuth.authMode()).toBe('cookie');
+    expect(transferredAuth.user()).toEqual(USER);
+  });
+
+  it('keeps a stored JWT while the flags are unknown', async () => {
+    signedIn('jwt');
+    route = (url) => (url === `${IAM}/features` ? json({ passkey: true }) : json({}));
+    const auth = setup();
+    await auth.fetchFeatures();
+    expect(cookieToken()).not.toBeNull();
+    expect(auth.jwtToken()).toBe('eyJ0.stale.jwt');
+    expect(auth.authMode()).toBe('jwt');
+  });
+
+  it('asks /features again after a failed request, so one 502 during a deploy does not keep the tab off its JWT', async () => {
+    signedIn('cookie');
+    let featuresDown = true;
+    route = (url) => {
+      if (url === `${IAM}/features`) {
+        return featuresDown ? json({ message: 'Bad Gateway' }, 502) : json({ jwt: true });
+      }
+      return url === `${IAM}/token` ? json({ token: 'eyJ0.fresh.jwt' }) : json({});
+    };
+    const auth = setup();
+    await auth.fetchFeatures();
+    await expect(auth.switchToJwtMode()).resolves.toBe(false);
+    expect(calls(`${IAM}/token`)).toHaveLength(0);
+
+    featuresDown = false;
+    await expect(auth.switchToJwtMode()).resolves.toBe(true);
+    expect(calls(`${IAM}/features`).length).toBeGreaterThanOrEqual(3);
+    expect(calls(`${IAM}/token`)).toHaveLength(1);
+    expect(auth.authMode()).toBe('jwt');
+    expect(auth.jwtToken()).toBe('eyJ0.fresh.jwt');
+  });
+
+  it('warns once when /token fails although the API reports jwt: true, but not when the session is gone (401, 403)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const tokenWarnings = () => warn.mock.calls.filter(([message]) => String(message).includes('/token'));
+    const cases: [() => Promise<Response> | Response, number][] = [
+      [() => json({ message: 'Unauthorized' }, 401), 0],
+      [() => json({ message: 'Forbidden' }, 403), 0],
+      [() => json({ message: 'Not Found' }, 404), 1],
+      [() => json({ token: null }), 1],
+      [() => Promise.reject(new TypeError('Failed to fetch')), 1],
+    ];
+    for (const [token, expected] of cases) {
+      TestBed.resetTestingModule();
+      warn.mockClear();
+      resetLtWarnOnceState();
+      signedIn('cookie');
+      route = (url) => (url === `${IAM}/features` ? json({ jwt: true }) : url === `${IAM}/token` ? token() : json({}));
+      const auth = setup();
+      await expect(auth.switchToJwtMode()).resolves.toBe(false);
+      await expect(auth.switchToJwtMode()).resolves.toBe(false);
+      expect(tokenWarnings()).toHaveLength(expected);
+      expect(auth.authMode()).toBe('cookie');
+    }
+  });
+});
+
 describe('LtAuthStore — API without JWT (`/iam/features` reports `jwt: false`)', () => {
+  beforeEach(() => {
+    apiFeatures = null;
+  });
+
   /** nest-server with `betterAuth.jwt: false`: `/token` answers 404, the session cookie is the only transport. */
   function cookieOnlyApi(features: Record<string, unknown> | Promise<Response> = { jwt: false }): void {
     route = (url) => {
@@ -956,19 +1086,14 @@ describe('LtAuthStore — API without JWT (`/iam/features` reports `jwt: false`)
     expect(calls(`${IAM}/token`)).toHaveLength(0);
   });
 
-  it('keeps asking an API that reports jwt: true, no jwt flag or whose features request failed; a later failure keeps jwt: false', async () => {
-    const answers: (() => Promise<Response> | Response)[] = [() => json({ jwt: true }), () => json({ passkey: true }), () => Promise.reject(new TypeError('offline'))];
-    for (const features of answers) {
-      TestBed.resetTestingModule();
-      fetchMock.mockClear();
-      signedIn('cookie');
-      route = (url) => (url === `${IAM}/features` ? features() : url === `${IAM}/token` ? json({ token: 'eyJ0.fresh.jwt' }) : json({ session: { id: 's1' }, user: USER }));
-      const auth = setup();
-      await auth.fetchFeatures();
-      await auth.validateSession();
-      await flush();
-      expect(calls(`${IAM}/token`)).toHaveLength(1);
-    }
+  it('asks an API that reports jwt: true; a later failed features request keeps the last known flags', async () => {
+    signedIn('cookie');
+    route = (url) => (url === `${IAM}/features` ? json({ jwt: true }) : url === `${IAM}/token` ? json({ token: 'eyJ0.fresh.jwt' }) : json({ session: { id: 's1' }, user: USER }));
+    const jwtApi = setup();
+    await jwtApi.fetchFeatures();
+    await jwtApi.validateSession();
+    await flush();
+    expect(calls(`${IAM}/token`)).toHaveLength(1);
 
     TestBed.resetTestingModule();
     fetchMock.mockClear();

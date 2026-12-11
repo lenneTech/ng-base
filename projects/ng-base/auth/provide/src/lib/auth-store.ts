@@ -92,11 +92,12 @@ export function readLtAuthAnswer(result: unknown): LtAuthAnswer {
  * exposes the same state and methods and adds the Better Auth flows; both read and write the same signals.
  *
  * State is signal-based and backed by the client-readable `lt-auth-state` cookie, so SSR renders the signed-in shell
- * from the request cookie (UI gating only; the session itself is the httpOnly `iam.session_token`). Transport: session
- * cookie first; when cookies do not work (401 while the state says signed in) the store switches to JWT mode
- * (`GET /iam/token`, Bearer header) and refreshes a stale JWT once per burst. nest-server with `cookies: false` answers
- * every sign-in with a JWT, which puts the store into JWT mode directly; session checks never change the mode, and a
- * JWT close to its expiry is refreshed with itself as bearer before it is sent.
+ * from the request cookie (UI gating only; the session itself is the httpOnly `iam.session_token`). Transport: the
+ * httpOnly session cookie. Only an API that reports `jwt: true` in `GET /iam/features` hands out JWTs: then a 401 while
+ * the state says signed in switches to JWT mode (`GET /iam/token`, Bearer header) and a stale JWT is refreshed once per
+ * burst. nest-server with `cookies: false` answers every sign-in with a JWT, which puts the store into JWT mode
+ * directly; session checks never change the mode, and a JWT close to its expiry is refreshed with itself as bearer
+ * before it is sent.
  */
 @Service()
 export class LtAuthStore {
@@ -120,6 +121,8 @@ export class LtAuthStore {
   private readonly loadingState = signal(false);
   private readonly featuresState = signal<LtAuthFeatures>(this.transferredFeatures ?? {});
   private featuresLoaded = this.transferredFeatures !== null;
+  /** Flags the SSR response transferred with `jwt: false` delete a stored JWT before anything sends it. */
+  private readonly droppedUnservedJwt = this.transferredFeatures ? this.dropJwtUnlessServed(this.transferredFeatures) : undefined;
   private featuresRequest: Promise<LtAuthFeatures> | null = null;
   /** In-flight `GET /token` shared by every 401 of a burst (cookie → JWT switch and stale-JWT refresh alike). */
   private jwtMint: Promise<string | null> | null = null;
@@ -343,9 +346,10 @@ export class LtAuthStore {
    *
    * For API URLs (see {@link isLtApiRequest}): cookie mode sends `credentials: 'include'`; JWT mode adds
    * `Authorization: Bearer` and omits cookies except for passkey/2FA/`get-session` (an explicit `init.credentials`
-   * wins). On a 401 while signed in: cookie mode → switch to JWT and retry once; JWT mode → one shared refresh per
-   * burst and retry once. A 401 that survives is handed to the session-loss detection. Auth-flow endpoints
-   * (sign-in, 2FA, …) are never retried: their 401 is the flow's verdict. Other URLs are fetched unchanged (no token).
+   * wins). On a 401 while signed in: cookie mode → switch to JWT and retry once (only when the API reports
+   * `jwt: true`); JWT mode → one shared refresh per burst and retry once. A 401 that survives is handed to the
+   * session-loss detection. Auth-flow endpoints (sign-in, 2FA, …) are never retried: their 401 is the flow's verdict.
+   * Other URLs are fetched unchanged (no token).
    */
   async fetchWithAuth(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
     const url = ltRequestUrl(input);
@@ -397,7 +401,7 @@ export class LtAuthStore {
 
   /**
    * `GET /iam/token` → store the JWT and switch to JWT mode. One request per burst. Browser only. `false` without a
-   * request when the API reports `jwt: false` in `GET /iam/features`.
+   * request unless the API reports `jwt: true` in `GET /iam/features`.
    */
   async switchToJwtMode(): Promise<boolean> {
     return !!(await this.mintJwt());
@@ -447,7 +451,8 @@ export class LtAuthStore {
   /**
    * Apply a sign-in / sign-up answer (see {@link readLtAuthAnswer}). No user is set when a second factor or an email
    * verification is pending, or when the answer proves no session. A JWT-shaped body token → JWT mode; otherwise
-   * cookie mode plus a background JWT from `GET /iam/token` (cookie stays primary). `true` when a user was set.
+   * cookie mode, plus a background JWT from `GET /iam/token` when the API reports `jwt: true` (cookie stays primary).
+   * `true` when a user was set.
    */
   applyAuthResult(result: unknown): boolean {
     const answer = readLtAuthAnswer(result);
@@ -467,7 +472,7 @@ export class LtAuthStore {
   /**
    * Take a session another flow already proved (2FA verification, passkey sign-in), as after a password sign-in:
    * a JWT-shaped `token` in the answer (nest-server with `cookies: false` or `exposeTokenInBody`) → JWT mode; otherwise
-   * cookie mode plus a background JWT. Any other token is Better Auth's opaque session token and is never kept. An
+   * cookie mode, plus a background JWT when the API reports `jwt: true`. Any other token is Better Auth's opaque session token and is never kept. An
    * answer without user loads it from `GET /iam/get-session` (with the bearer in JWT mode). Resolves to the user, or
    * `undefined` when no session could be loaded (local state then stays signed out).
    */
@@ -656,7 +661,8 @@ export class LtAuthStore {
   /**
    * `GET <auth>/token` with the session cookie and, in JWT mode, the current JWT as bearer while it is still valid
    * (with `cookies: false` the bearer is the only proof of the session); the token or `null`. The one place a JWT is
-   * fetched; an API that reports no JWT (see {@link apiServesJwt}) is not asked.
+   * fetched; only an API that reports `jwt: true` is asked (see {@link apiServesJwt}). A failure other than a gone
+   * session (401, 403) warns once: the API promised JWTs, so a refusal is a misconfiguration, not a state.
    */
   private async requestJwt(): Promise<string | null> {
     if (!(await this.apiServesJwt())) {
@@ -671,26 +677,59 @@ export class LtAuthStore {
         method: 'GET',
       });
       if (!response.ok) {
+        if (response.status !== 401 && response.status !== 403) {
+          this.warnJwtUnavailable(`answered ${response.status}`);
+        }
         return null;
       }
-      const data = (await response.json()) as { token?: unknown } | null;
-      return stringOrNull(data?.token);
-    } catch {
+      const data = (await response.json().catch(() => null)) as { token?: unknown } | null;
+      const token = stringOrNull(data?.token);
+      if (!token || !isLtJwtShaped(token)) {
+        this.warnJwtUnavailable('answered without a JWT');
+        return null;
+      }
+      return token;
+    } catch (error) {
+      this.warnJwtUnavailable(`failed (${error instanceof Error ? error.message : String(error)})`);
       return null;
     }
   }
 
   /**
-   * Whether the API hands out JWTs: `false` only after `GET /iam/features` reported `jwt: false` (nest-server with
-   * `betterAuth.jwt: false`, whose `/token` answers 404). Waits for a features request still in flight, since at app
-   * start `validateSession()` asks for the JWT while it runs. A missing flag keeps asking as before; a failed request
-   * keeps the last known flags.
+   * Whether the API hands out JWTs: only when `GET /iam/features` reported `jwt: true` (nest-server with `betterAuth.jwt`
+   * on). The session cookie is the transport by default; a missing flag or a failed features request means no JWT.
+   * Waits for the flags and starts the request when none ran yet, since at app start `validateSession()` may ask before
+   * the answer is in; a failed request keeps the last known flags.
    */
   private async apiServesJwt(): Promise<boolean> {
-    if (this.featuresRequest) {
-      await this.featuresRequest;
+    await this.ensureFeatures();
+    return this.featuresState()['jwt'] === true;
+  }
+
+  /**
+   * An API that reports `jwt: false` hands out no JWT: a stored one (an earlier setup, another stage on the same
+   * domain) is deleted and the session goes back to the cookie, keeping the user, so no request carries a bearer the
+   * API does not issue. Only an explicit `false` counts; unknown flags change nothing. Browser only.
+   */
+  private dropJwtUnlessServed(features: LtAuthFeatures): void {
+    if (this.isServer || features['jwt'] !== false) {
+      return;
     }
-    return this.featuresState()['jwt'] !== false;
+    if (this.authState.getJwtToken()) {
+      this.authState.setJwtToken(null);
+    }
+    if (this.modeState() === 'jwt') {
+      this.modeState.set('cookie');
+      this.persistState();
+    }
+  }
+
+  private warnJwtUnavailable(reason: string): void {
+    warnLtOnce(
+      'jwt-token-unavailable',
+      `[@lenne.tech/ng-base] GET ${this.authUrl('/token')} ${reason}, although /iam/features reports jwt: true. ` +
+        'No JWT is used, so a request that needs one fails. Check betterAuth.jwt, CORS and the proxy in front of the API.',
+    );
   }
 
   private async loadFeatures(): Promise<LtAuthFeatures> {
@@ -702,6 +741,7 @@ export class LtAuthStore {
         const body: unknown = await response.json();
         if (body && typeof body === 'object' && !Array.isArray(body)) {
           this.featuresState.set(body as LtAuthFeatures);
+          this.dropJwtUnlessServed(body as LtAuthFeatures);
           this.featuresLoaded = true;
           if (this.options.enableAdmin && (body as LtAuthFeatures)['admin'] !== true) {
             warnLtOnce(

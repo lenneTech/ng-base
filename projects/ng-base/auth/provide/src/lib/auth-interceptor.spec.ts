@@ -89,7 +89,8 @@ beforeEach(() => {
     if (url === `${IAM}/token`) {
       return tokenAnswer();
     }
-    return json({});
+    // An API with JWT on: ng-base asks `/token` only when `/iam/features` reports `jwt: true`.
+    return url === `${IAM}/features` ? json({ jwt: true }) : json({});
   });
   vi.stubGlobal('fetch', fetchMock);
 });

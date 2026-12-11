@@ -90,7 +90,11 @@ const bearerOf = (init: RequestInit | undefined) => new Headers(init?.headers).g
 beforeEach(() => {
   clearCookies();
   route = () => json({});
-  fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(String(input instanceof Request ? input.url : input), init ?? {}));
+  // An API with JWT on: ng-base asks `/token` only when `/iam/features` reports `jwt: true`.
+  fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    return url === `${IAM}/features` ? json({ jwt: true }) : route(url, init ?? {});
+  });
   vi.stubGlobal('fetch', fetchMock);
 });
 

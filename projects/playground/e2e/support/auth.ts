@@ -50,6 +50,25 @@ export async function readJwtCookie(context: BrowserContext): Promise<string | n
 export const JWT_SHAPE = /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/;
 
 /**
+ * Whether the API under test hands out JWTs: `GET /iam/features` reports `jwt: true` (nest-server with `betterAuth.jwt`
+ * on; from nest-server 12.16.0 on off by default unless `cookies: false`). ng-base asks `/iam/token` only
+ * then, so a cookie run expects the fallback JWT only against such an API.
+ */
+export async function apiServesJwt(context: BrowserContext): Promise<boolean> {
+  const response = await context.request.get(`${API_URL}/iam/features`);
+  return response.ok() && ((await response.json()) as { jwt?: unknown }).jwt === true;
+}
+
+/** After a sign-in: the JWT cookie holds a JWT when the API serves them, and stays unset when it does not. */
+export async function expectJwtCookieAsServed(context: BrowserContext): Promise<void> {
+  if (await apiServesJwt(context)) {
+    await expect.poll(() => readJwtCookie(context), { timeout: 5000 }).toMatch(JWT_SHAPE);
+  } else {
+    expect(await readJwtCookie(context)).toBeNull();
+  }
+}
+
+/**
  * Headers that authenticate a Playwright request like the browser does: none in cookie mode (the context carries the
  * session cookie), `Authorization: Bearer <JWT>` from the JWT cookie in JWT mode.
  */
@@ -83,6 +102,6 @@ export async function expectVerifiedTransport(context: BrowserContext): Promise<
     expect(sessions).toHaveLength(1);
     expect(sessions[0]?.httpOnly).toBe(true);
   }
-  await expect.poll(() => readJwtCookie(context), { timeout: 5000 }).toMatch(JWT_SHAPE);
+  await expectJwtCookieAsServed(context);
   return mode;
 }

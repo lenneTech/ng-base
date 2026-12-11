@@ -156,9 +156,13 @@ beforeEach(() => {
   written = [];
   // The JWT prefetch after a sign-in stays in cookie mode unless a test answers with a JWT.
   route = () => json({}, 401);
+  // An API with JWT on: ng-base asks `/token` only when `/iam/features` reports `jwt: true`.
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => route(String(input instanceof Request ? input.url : input))),
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      return url === `${IAM}/features` ? json({ jwt: true }) : route(url);
+    }),
   );
   emulateBrowserCookieLimit();
 });

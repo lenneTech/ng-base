@@ -1,7 +1,20 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fillInput, generateTestUser, gotoAndWaitForHydration, waitForHydration, waitForURLAndHydration } from '@lenne.tech/ng-base/testing';
 
-import { authHeaders, createUser, isApiPost, JWT_SHAPE, login, LOGIN_FIELDS, readAuthState, readJwtCookie, readSessionCookies, SHA256_HEX } from './support/auth';
+import {
+  apiServesJwt,
+  authHeaders,
+  createUser,
+  expectJwtCookieAsServed,
+  isApiPost,
+  JWT_SHAPE,
+  login,
+  LOGIN_FIELDS,
+  readAuthState,
+  readJwtCookie,
+  readSessionCookies,
+  SHA256_HEX,
+} from './support/auth';
 import { API_URL, AUTH_MODE, BROWSER_API_URL, SITE_URL } from './support/env';
 
 /** Sign-up, sign-in, sign-out, session restore, guards and error translation through the real pages. */
@@ -42,6 +55,7 @@ test('register: the password leaves the browser hashed and the user is signed in
 });
 
 test('the JWT cookie alone authenticates against the API: it holds the raw JWT nest-server reads', async ({ page, context, request, playwright }) => {
+  test.skip(!(await apiServesJwt(context)), 'the API reports no jwt: true, so there is no JWT cookie to read');
   const user = await createUser(request, 'jwt-cookie');
   await login(page, user);
   // Cookie runs prefetch the JWT in the background; JWT runs store it with the sign-in answer.
@@ -94,10 +108,11 @@ test('login, reload with the server-rendered signed-in shell, logout', async ({ 
   const body = (await signIn).postDataJSON() as Record<string, unknown>;
   expect(body['password']).toMatch(SHA256_HEX);
   await expect(page.getByTestId('dashboard-email')).toHaveText(user.email);
-  // Cookie mode: the JWT fallback is prefetched from /iam/token into the script-readable JWT cookie. JWT mode: the
-  // JWT of the sign-in answer is the only credential.
+  // Cookie mode: the JWT fallback is prefetched from /iam/token into the script-readable JWT cookie, but only when the
+  // API reports `jwt: true`; otherwise the httpOnly session cookie is all. JWT mode: the JWT of the sign-in answer is the
+  // only credential.
   expect((await readAuthState(context))?.authMode).toBe(AUTH_MODE);
-  await expect.poll(() => readJwtCookie(context), { timeout: 5000 }).toMatch(JWT_SHAPE);
+  await expectJwtCookieAsServed(context);
 
   // The server renders the signed-in shell from the auth-state cookie (no flash of the login page).
   const html = await (await page.request.get(`${SITE_URL}/app`)).text();

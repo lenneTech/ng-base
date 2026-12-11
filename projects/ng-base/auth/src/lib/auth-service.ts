@@ -55,8 +55,9 @@ interface LtPasskeyRegistrationOptions {
  * State is signal-based and backed by the client-readable `lt-auth-state` cookie, so SSR renders the signed-in shell
  * from the request cookie (UI gating only; the session itself is the httpOnly `iam.session_token`).
  *
- * Transport: session cookie first; when cookies do not work (401 while the state says signed in) the service switches
- * to JWT mode (`GET /iam/token`, Bearer header) and refreshes a stale JWT once per burst. All credentials are SHA-256
+ * Transport: the httpOnly session cookie. Only an API that reports `jwt: true` in `GET /iam/features` hands out JWTs:
+ * then a 401 while the state says signed in switches to JWT mode (`GET /iam/token`, Bearer header) and a stale JWT is
+ * refreshed once per burst. All credentials are SHA-256
  * hashed before they leave the browser.
  */
 @Service()
@@ -143,7 +144,7 @@ export class LtAuthService {
   /**
    * Email sign-in (password hashed). A second factor (`requiresTwoFactor` from nest-server or `twoFactorRedirect` from
    * Better Auth) navigates to `twoFactorRedirectPath` (keeping the current `redirect` query parameter) and sets no user. A JWT-shaped body token (nest-server
-   * `cookies: false`) switches to JWT mode; otherwise the session cookie is used and a JWT is fetched in the background.
+   * `cookies: false`) switches to JWT mode; otherwise the session cookie is used (plus a background JWT when the API reports `jwt: true`).
    */
   readonly signIn = {
     email: async <T extends { callbackURL?: string; email: string; password: string; rememberMe?: boolean }>(
@@ -169,7 +170,8 @@ export class LtAuthService {
      * - Redirect answer (no `idToken`): Better Auth's client leaves the page, nothing is stored. The user arrives through
      *   `validateSession()` on the page behind `callbackURL`.
      * - ID-token answer: the user is signed in like after 2FA (a JWT of `cookies: false` → JWT mode, otherwise cookie
-     *   mode plus a JWT from `GET /iam/token`). Better Auth's opaque session token is never stored and never returned.
+     *   mode, plus a JWT from `GET /iam/token` when the API reports `jwt: true`). Better Auth's opaque session token is
+     *   never stored and never returned.
      */
     social: async (params: LtSocialSignInParams, options?: LtAuthCallOptions): Promise<LtAuthResponse> =>
       this.store.withLoading(async () => {
@@ -250,7 +252,7 @@ export class LtAuthService {
 
   /**
    * `GET /iam/token` → store the JWT and switch to JWT mode. One request per burst. Browser only. `false` without a
-   * request when the API reports `jwt: false` in `GET /iam/features`.
+   * request unless the API reports `jwt: true` in `GET /iam/features`.
    */
   switchToJwtMode(): Promise<boolean> {
     return this.store.switchToJwtMode();

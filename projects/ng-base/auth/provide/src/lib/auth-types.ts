@@ -25,7 +25,7 @@ export interface LtUser {
  */
 export type LtUserInput = Omit<LtUser, 'image'> & { image?: null | string };
 
-/** Auth transport: session cookie (default) or JWT Bearer token (fallback when cookies do not work). */
+/** Auth transport: session cookie (default) or JWT Bearer token (only from an API that reports `jwt: true`). */
 export type LtAuthMode = 'cookie' | 'jwt';
 
 /** Content of the client-readable auth-state cookie (`lt-auth-state`). A UI cache, never a security boundary. */
