@@ -22,8 +22,9 @@ const flush = async () => {
 };
 
 let fetchMock: ReturnType<typeof vi.fn>;
-let probe: () => Promise<Response> | Response;
+let probe: (init?: RequestInit) => Promise<Response> | Response;
 let tokenAnswer: () => Response;
+let featuresAnswer: () => Response;
 
 const fetchCalls = (url: string) => fetchMock.mock.calls.filter(([input]) => String(input) === url);
 
@@ -43,6 +44,16 @@ function clearCookies(): void {
     }
   }
 }
+
+function cookieValue(name: string): string | null {
+  const raw = document.cookie
+    .split(/;\s*/)
+    .find((entry) => entry.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+  return raw ? decodeURIComponent(raw) : null;
+}
+
+const bearerOf = (init: RequestInit | undefined) => new Headers(init?.headers).get('Authorization');
 
 function signedIn(mode: 'cookie' | 'jwt' = 'cookie'): void {
   document.cookie = `lt-auth-state=${encodeURIComponent(JSON.stringify({ authMode: mode, user: USER }))}; path=/`;
@@ -81,16 +92,17 @@ beforeEach(() => {
   clearCookies();
   probe = alive;
   tokenAnswer = () => json({ token: 'eyJ0.fresh.jwt' });
-  fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  // An API with JWT on: ng-base asks `/token` only when `/iam/features` reports `jwt: true`.
+  featuresAnswer = () => json({ jwt: true });
+  fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === `${IAM}/get-session`) {
-      return probe();
+      return probe(init);
     }
     if (url === `${IAM}/token`) {
       return tokenAnswer();
     }
-    // An API with JWT on: ng-base asks `/token` only when `/iam/features` reports `jwt: true`.
-    return url === `${IAM}/features` ? json({ jwt: true }) : json({});
+    return url === `${IAM}/features` ? featuresAnswer() : json({});
   });
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -239,6 +251,109 @@ describe('LtUnauthorizedHandler — probes the session before logging out', () =
     const cookie = await setup();
     await cookie.handler.handle(`${API}/measures`);
     expect(fetchCalls(`${IAM}/token`)).toHaveLength(0);
+  });
+
+  it.each([
+    ['no jwt flag (nest-server older than 11.13.0, JWT mode stored by 22.2.x)', () => json({ passkey: true })],
+    ['jwt: false', () => json({ jwt: false })],
+  ])('goes on with the cookie when the session is alive and the API serves no JWT (%s), keeping the user', async (_case, features) => {
+    featuresAnswer = features;
+    signedIn('jwt');
+    const { auth, handler, navigate } = await setup();
+    await expect(handler.handle(`${API}/measures`)).resolves.toBe(false);
+    expect(auth.authMode()).toBe('cookie');
+    expect(auth.jwtToken()).toBeNull();
+    expect(cookieValue('lt-jwt-token')).toBeNull();
+    expect(auth.user()).toEqual(USER);
+    expect(JSON.parse(cookieValue('lt-auth-state') ?? 'null')).toEqual({ authMode: 'cookie', user: USER });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(fetchCalls(`${IAM}/token`)).toHaveLength(0);
+  });
+
+  it('decides with get-session without a bearer, after the JWT is gone from the cookie check', async () => {
+    featuresAnswer = () => json({ passkey: true });
+    probe = (init) => (bearerOf(init) ? alive() : init?.credentials === 'include' ? alive() : dead());
+    signedIn('jwt');
+    const { auth, handler } = await setup();
+    await handler.handle(`${API}/measures`);
+    const check = fetchCalls(`${IAM}/get-session`).at(-1)?.[1] as RequestInit | undefined;
+    expect(check?.credentials).toBe('include');
+    expect(bearerOf(check)).toBeNull();
+    expect(auth.authMode()).toBe('cookie');
+  });
+
+  it.each([
+    ['the API reports jwt: true and /token answers 500', () => json({ jwt: true }), () => json({ message: 'Internal Server Error' }, 500)],
+    ['the API reports jwt: true and /token answers 429', () => json({ jwt: true }), () => json({ message: 'Too Many Requests' }, 429)],
+    ['the features request failed, so the flags are unknown', () => json({ message: 'Bad Gateway' }, 502), () => json({ token: 'eyJ0.fresh.jwt' })],
+  ])('keeps JWT mode and its JWT on a failed renewal when %s, also when the JWT cookie answers get-session', async (_case, features, token) => {
+    // nest-server reads `lt-jwt-token` as a credential when JWT is on and no bearer is sent: on a shared host
+    // (`ltApiProxy()`, another port of localhost) a cookie-only get-session passes on the refused JWT itself, and
+    // deleting it would end a live `cookies: false` session.
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    featuresAnswer = features;
+    tokenAnswer = token;
+    probe = (init) => (bearerOf(init) || cookieValue('lt-jwt-token') ? alive() : dead());
+    signedIn('jwt');
+    const { auth, handler, navigate } = await setup();
+    await expect(handler.handle(`${API}/measures`)).resolves.toBe(false);
+    expect(auth.authMode()).toBe('jwt');
+    expect(auth.jwtToken()).toBe('eyJ0.stale.jwt');
+    expect(cookieValue('lt-jwt-token')).toContain('eyJ0.stale.jwt');
+    expect(auth.user()).toEqual(USER);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['finds no session (`cookies: false`: only the bearer proves it)', () => json(null)],
+    ['answers 500', () => json({}, 500)],
+    ['fails', () => Promise.reject(new TypeError('offline'))],
+  ])('keeps JWT mode and the alive verdict when the cookie-only check %s', async (_case, cookieOnly) => {
+    featuresAnswer = () => json({ passkey: true });
+    probe = (init) => (bearerOf(init) ? alive() : cookieOnly());
+    signedIn('jwt');
+    const { auth, handler, navigate } = await setup();
+    await expect(handler.handle(`${API}/measures`)).resolves.toBe(false);
+    expect(auth.authMode()).toBe('jwt');
+    expect(auth.jwtToken()).toBe('eyJ0.stale.jwt');
+    expect(auth.user()).toEqual(USER);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when the session ends while the cookie-only check is in flight', async () => {
+    featuresAnswer = () => json({ passkey: true });
+    let release: (response: Response) => void = () => undefined;
+    probe = (init) => (bearerOf(init) ? alive() : new Promise<Response>((resolve) => (release = resolve)));
+    signedIn('jwt');
+    const { auth, handler } = await setup();
+    const handled = handler.handle(`${API}/measures`);
+    await flush();
+    auth.clearUser();
+    release(alive());
+    await handled;
+    await flush();
+    expect(auth.user()).toBeNull();
+    expect(auth.authMode()).toBe('cookie');
+    expect(cookieValue('lt-auth-state')).toBeNull();
+  });
+
+  it('keeps a JWT another call put in place while the cookie-only check was in flight', async () => {
+    featuresAnswer = () => json({ passkey: true });
+    let release: (response: Response) => void = () => undefined;
+    probe = (init) => (bearerOf(init) ? alive() : new Promise<Response>((resolve) => (release = resolve)));
+    signedIn('jwt');
+    const { auth, handler } = await setup();
+    const handled = handler.handle(`${API}/measures`);
+    await flush();
+    // e.g. `twoFactor.enable()` answering with the JWT of the replaced session
+    expect(auth.adoptRotatedJwt({ token: 'eyJ0.rotated.jwt' })).toBe(true);
+    release(alive());
+    await handled;
+    await flush();
+    expect(auth.authMode()).toBe('jwt');
+    expect(auth.jwtToken()).toBe('eyJ0.rotated.jwt');
+    expect(cookieValue('lt-jwt-token')).toContain('eyJ0.rotated.jwt');
+    expect(auth.user()).toEqual(USER);
   });
 });
 

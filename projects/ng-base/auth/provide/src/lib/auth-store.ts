@@ -150,7 +150,7 @@ export class LtAuthStore {
       isJwtMode: () => this.isJwtMode(),
       navigate: (url) => this.navigate(url),
       probeSession: () => this.fetchWithAuth(this.authUrl('/get-session'), { method: 'GET' }),
-      switchToJwtMode: () => this.switchToJwtMode(),
+      renewJwtOrUseCookie: () => this.renewJwtOrUseCookie(),
     },
     {
       enabled: this.options.interceptor.enabled,
@@ -640,6 +640,46 @@ export class LtAuthStore {
       this.jwtMintEpoch = epoch;
     }
     return this.jwtMint;
+  }
+
+  /**
+   * The session is alive but the bearer got a 401 (JWT mode): mint a new JWT. When the API answered `GET /iam/features`
+   * without `jwt: true` (nest-server older than 11.13.0, or JWT switched off, with a JWT mode stored by ng-base 22.2.x),
+   * no JWT can ever be had: when `GET /get-session` with the cookie alone proves the session, the JWT is deleted and the
+   * session goes on in cookie mode, keeping the user, instead of sending the expired bearer with every request.
+   *
+   * An API that reports `jwt: true` (always the case with `cookies: false`), or flags that never arrived, keep JWT mode
+   * on a failed mint: nest-server reads the `lt-jwt-token` cookie as a credential when JWT is on and no bearer is sent,
+   * so on a shared host the cookie check would pass on the refused JWT itself and deleting it would end a live
+   * bearer-only session. A session that ended or changed hands meanwhile, or a JWT another request renewed, is left alone.
+   */
+  private async renewJwtOrUseCookie(): Promise<void> {
+    const epoch = this.sessionEpoch;
+    const refused = this.authState.getJwtToken();
+    if (this.isServer || (await this.mintJwt()) || !this.featuresLoaded || this.featuresState()['jwt'] === true) {
+      return;
+    }
+    const unchanged = () => epoch === this.sessionEpoch && this.isJwtMode() && this.authState.getJwtToken() === refused;
+    if (!unchanged() || !(await this.cookieProvesSession()) || !unchanged()) {
+      return;
+    }
+    this.authState.setJwtToken(null);
+    this.modeState.set('cookie');
+    this.persistState();
+  }
+
+  /** `GET /get-session` with the session cookie and without a bearer: whether the cookie alone carries a session. */
+  private async cookieProvesSession(): Promise<boolean> {
+    try {
+      const response = await fetch(this.authUrl('/get-session'), { credentials: 'include', method: 'GET' });
+      if (!response.ok) {
+        return false;
+      }
+      const data = (await response.json().catch(() => null)) as { session?: unknown; user?: unknown } | null;
+      return Boolean(data && (data.user || data.session));
+    } catch {
+      return false;
+    }
   }
 
   /**

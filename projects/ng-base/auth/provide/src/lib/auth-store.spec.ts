@@ -1021,6 +1021,34 @@ describe('LtAuthStore — JWT only as opt-in of the API (`/iam/features` reports
       expect(auth.authMode()).toBe('cookie');
     }
   });
+
+  it('leaves a stored JWT mode the API cannot renew: after one 401 the requests go with the cookie, also after a reload', async () => {
+    // ng-base 22.2.x stored JWT mode; the API (older than nest-server 11.13.0) reports no jwt flag and the JWT expired.
+    putJwt(jwtExpiringIn(-60));
+    route = (url, init) => {
+      if (url === `${IAM}/features`) {
+        return json({ passkey: true });
+      }
+      if (url === `${IAM}/get-session`) {
+        return init.credentials === 'include' ? json({ session: { id: 's1' }, user: USER }) : json(null);
+      }
+      return bearerOf(init) || init.credentials !== 'include' ? json({ message: 'Unauthorized' }, 401) : json([]);
+    };
+    const auth = setup();
+    expect(await auth.validateSession()).toBe(true);
+    expect((await auth.fetchWithAuth(`${API}/measures`)).status).toBe(401);
+    await flush();
+    expect(auth.authMode()).toBe('cookie');
+    expect(cookieToken()).toBeNull();
+    expect((await auth.fetchWithAuth(`${API}/measures`)).status).toBe(200);
+    expect(auth.user()).toEqual(USER);
+    expect(calls(`${IAM}/token`)).toHaveLength(0);
+
+    TestBed.resetTestingModule();
+    const reloaded = setup();
+    expect(reloaded.authMode()).toBe('cookie');
+    expect((await reloaded.fetchWithAuth(`${API}/measures`)).status).toBe(200);
+  });
 });
 
 describe('LtAuthStore — API without JWT (`/iam/features` reports `jwt: false`)', () => {

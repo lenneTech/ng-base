@@ -15,7 +15,11 @@ export interface LtSessionLossHost {
   navigate(url: string): void;
   /** `GET <auth>/get-session` with the session cookie. */
   probeSession(): Promise<Response>;
-  switchToJwtMode(): Promise<boolean>;
+  /**
+   * JWT mode, session alive, bearer refused: mint a new JWT, or go on with the session cookie when none can be had and
+   * the cookie alone proves the session.
+   */
+  renewJwtOrUseCookie(): Promise<void>;
 }
 
 /** Configuration of the detector. */
@@ -67,9 +71,10 @@ export function createLtSessionLossDetector(host: LtSessionLossHost, config: LtS
       }
       const data = (await response.json().catch(() => null)) as { session?: unknown; user?: unknown } | null;
       verdict = Boolean(data && (data.user || data.session));
-      // In JWT mode the 401 came from the bearer while the verdict came from the cookie: the bearer is stale.
+      // In JWT mode the 401 came from the bearer while the session is alive: the bearer is stale. Renewing it never
+      // changes the verdict.
       if (verdict && host.isJwtMode()) {
-        await host.switchToJwtMode().catch(() => false);
+        await host.renewJwtOrUseCookie().catch(() => undefined);
       }
     } catch {
       return null;

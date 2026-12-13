@@ -12,7 +12,8 @@ import { isLtApiRequest } from './auth-urls';
  *
  * On a 401 outside the auth endpoints and public pages while the state says signed in, it probes
  * `GET /iam/get-session` (positive verdict cached 1 s): dead → `clearUser()` and a redirect to
- * `loginPath?redirect=<current url>` (guard held 1 s), alive → nothing (in JWT mode the JWT is re-minted).
+ * `loginPath?redirect=<current url>` (guard held 1 s), alive → nothing (in JWT mode the JWT is re-minted; against an API
+ * that serves no JWT, a session the cookie alone proves goes on in cookie mode).
  * A probe without verdict (network error, 429, 5xx) never logs out. Server: no-op.
  */
 @Service()
