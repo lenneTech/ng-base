@@ -8,6 +8,28 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [22.3.1] - 2026-12-13
+
+A JWT mode against an API that serves no JWT goes back to the session cookie instead of failing every request. Apps
+take it over as is. Built and tested against Angular 22.3.3 and nest-server 12.16.0.
+
+### Fixed
+
+- Auth: a JWT mode against an API that serves no JWT no longer gets stuck. This happens when `/iam/features` answers
+  without `jwt: true`, for example a JWT mode that ng-base 22.2.x stored against nest-server before 11.13.0. Before,
+  every request sent the expired bearer and failed with 401, while the session check found the session alive through
+  the cookie and kept the user signed in, also across reloads. Now, when a 401 finds the session alive and
+  `GET /iam/get-session` with the cookie alone proves it, the JWT is deleted and the store goes on in cookie mode,
+  keeping the user. An API that reports `jwt: true` (always the case with `cookies: false`) keeps JWT mode when a JWT
+  renewal fails, and so do flags that never arrived: nest-server also accepts the `lt-jwt-token` cookie as a
+  credential, so on a shared host the check could not tell the session cookie from the JWT. A sign-out or another
+  sign-in during that check changes nothing. The same fix is prepared for nuxt-extensions 4.1.1.
+
+### Changed
+
+- Dependencies (development only): `@playwright/test` 1.66.0 and `postcss` 8.5.35. TypeScript stays on 6.0, the range
+  Angular 22.3 supports.
+
 ## [22.3.0] - 2026-12-11
 
 The session cookie is the default transport and the JWT the API's opt-in, the same as nuxt-extensions 4.1.0. Apps on
