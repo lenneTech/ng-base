@@ -191,8 +191,9 @@ also has a stored `lt-jwt-token` deleted (an earlier setup, another stage on the
 the cookie, keeping the user. When the API reports `jwt: true` but `/iam/token` fails with anything but 401 or 403, a
 console warning names the status once (CORS, a proxy, the JWT plugin): a silent fallback hid such a stage for months.
 A JWT in a sign-in answer (nest-server with `cookies: false`) still switches to JWT mode, since the API handed it over.
-A JWT mode against an API that answers `/iam/features` without `jwt: true` (such as a JWT mode an older ng-base stored
-against nest-server before 11.13.0) does not keep sending the expired bearer: when a 401 finds the session alive and
+A JWT mode against an API that answers `/iam/features` without a `jwt` flag (not nest-server, which reports it from
+11.13.0 on and has no REST `/iam/features` before) does not keep sending the expired bearer: when a 401 finds the
+session alive and
 `GET /iam/get-session` with the cookie alone proves it, the JWT is deleted and the store goes on in cookie mode, keeping
 the user (the request that got the 401 is not repeated). An API that reports `jwt: true`, always the case with
 `cookies: false`, keeps JWT mode when a renewal fails, since nest-server also accepts the `lt-jwt-token` cookie as a

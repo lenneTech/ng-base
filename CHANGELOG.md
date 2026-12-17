@@ -10,15 +10,18 @@ history; that line is not maintained any more.
 
 ## [22.3.1] - 2026-12-13
 
-A JWT mode against an API that serves no JWT goes back to the session cookie instead of failing every request. Apps
-take it over as is. Built and tested against Angular 22.3.3 and nest-server 12.16.0.
+A JWT mode against an API whose feature flags carry no `jwt` flag goes back to the session cookie instead of failing
+every request. nest-server is not such an API, so setups on nest-server see no change. Apps take it over as is. Built
+and tested against Angular 22.3.3 and nest-server 12.16.0.
 
 ### Fixed
 
-- Auth: a JWT mode against an API that serves no JWT no longer gets stuck. This happens when `/iam/features` answers
-  without `jwt: true`, for example a JWT mode that ng-base 22.2.x stored against nest-server before 11.13.0. Before,
+- Auth: a JWT mode against an API whose `/iam/features` answer carries no `jwt` flag no longer gets stuck. Before,
   every request sent the expired bearer and failed with 401, while the session check found the session alive through
-  the cookie and kept the user signed in, also across reloads. Now, when a 401 finds the session alive and
+  the cookie and kept the user signed in, also across reloads. nest-server is not affected: from 11.13.0 on it reports
+  `jwt: true` or `jwt: false` (and `jwt: false` already ended a stored JWT mode in 22.3.0); before 11.13.0 it has no
+  REST `/iam/features`, the request fails, and a JWT mode stored there stays until the user signs out, as before (JWT
+  mode needs nest-server 11.13.0 or later). Now, when a 401 finds the session alive and
   `GET /iam/get-session` with the cookie alone proves it, the JWT is deleted and the store goes on in cookie mode,
   keeping the user. An API that reports `jwt: true` (always the case with `cookies: false`) keeps JWT mode when a JWT
   renewal fails, and so do flags that never arrived: nest-server also accepts the `lt-jwt-token` cookie as a

@@ -644,9 +644,10 @@ export class LtAuthStore {
 
   /**
    * The session is alive but the bearer got a 401 (JWT mode): mint a new JWT. When the API answered `GET /iam/features`
-   * without `jwt: true` (nest-server older than 11.13.0, or JWT switched off, with a JWT mode stored by ng-base 22.2.x),
-   * no JWT can ever be had: when `GET /get-session` with the cookie alone proves the session, the JWT is deleted and the
-   * session goes on in cookie mode, keeping the user, instead of sending the expired bearer with every request.
+   * without `jwt: true` (an API without the flag; nest-server's `jwt: false` already ended JWT mode in
+   * {@link dropJwtUnlessServed}, and before 11.13.0 it has no REST `/iam/features`, so the request fails), no JWT can
+   * ever be had: when `GET /get-session` with the cookie alone proves the session, the JWT is deleted and the session
+   * goes on in cookie mode, keeping the user, instead of sending the expired bearer with every request.
    *
    * An API that reports `jwt: true` (always the case with `cookies: false`), or flags that never arrived, keep JWT mode
    * on a failed mint: nest-server reads the `lt-jwt-token` cookie as a credential when JWT is on and no bearer is sent,
