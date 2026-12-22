@@ -65,7 +65,7 @@ You are an expert in TypeScript, Angular, and scalable web application developme
 
 ## lenne.Tech rules for this repository
 
-This repository is `@lenne.tech/ng-base`, one of the ten lenne.Tech base repositories: the Angular counterpart of
+This repository is `@lenne.tech/ng-base`, one of the eleven lenne.Tech base repositories: the Angular counterpart of
 `@lenne.tech/nuxt-extensions`. Template apps (`ng-base-starter`, generated projects) consume it via npm or vendor it
 into `projects/app/src/core/`. A defect found in a project that affects every project is fixed here.
 
