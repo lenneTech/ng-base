@@ -110,6 +110,8 @@ describe('createLtAuthClient — what reaches the wire', () => {
       (o) => client.sendVerificationEmail({ email: 'a@test.com' }, o),
       (o) => client.verifyEmail({ token: 'tok' }, o),
       (o) => client.twoFactor.verifyTotp({ code: '123456' }, o),
+      (o) => client.twoFactor.verifyOtp({ code: '123456' }, o),
+      (o) => client.twoFactor.sendOtp({}, o),
       (o) => client.twoFactor.enable({ password: PLAINTEXT }, o),
     ];
     for (const call of calls) {
@@ -127,6 +129,7 @@ describe('createLtAuthClient — the session token never reaches application cod
     const { client } = await wireClient({ body: { redirect: false, token: SESSION_TOKEN, user: { email: 'a@test.com', id: 'u1' } } });
     const answers = [
       await client.twoFactor.verifyTotp({ code: '123456' }, { throw: true }),
+      await client.twoFactor.verifyOtp({ code: '123456' }, { throw: true }),
       await client.twoFactor.verifyBackupCode({ code: 'backup-1' }, { throw: true }),
       await client.signIn.social({ idToken: { token: 'provider-id-token' }, provider: 'microsoft' }, { throw: true }),
     ];
@@ -134,6 +137,53 @@ describe('createLtAuthClient — the session token never reaches application cod
       expect(answer).toEqual({ redirect: false, user: { email: 'a@test.com', id: 'u1' } });
       expect(JSON.stringify(answer)).not.toContain(SESSION_TOKEN);
     }
+  });
+});
+
+/**
+ * Two-factor codes by e-mail (nest-server 12.20.1, `betterAuth.twoFactor.otp`). Better Auth's proxy turns `sendOtp` /
+ * `verifyOtp` into a path and its two-factor plugin's `pathMethods` into the method, so only the real client shows what
+ * goes out; a wrong guess would be a 404 on the 2FA page.
+ */
+describe('createLtAuthClient — two-factor codes by e-mail', () => {
+  const SESSION_TOKEN = 'XqvQpZ8R2b1sD4fG6hJ7kL9mN0pQrStU';
+
+  it('sendOtp sends POST /iam/two-factor/send-otp with an empty body and answers as the server does', async () => {
+    const { client, lastBody, lastInit, lastUrl } = await wireClient({ body: { status: true } });
+    const result = await client.twoFactor.sendOtp();
+    expect(lastUrl()).toBe('https://api.example.com/iam/two-factor/send-otp');
+    expect(lastInit().method).toBe('POST');
+    expect(lastBody()).toEqual({});
+    expect(result.data).toEqual({ status: true });
+  });
+
+  it('sendOtp forwards trustDevice untouched', async () => {
+    const { client, lastBody } = await wireClient();
+    await client.twoFactor.sendOtp({ trustDevice: true });
+    expect(lastBody()).toEqual({ trustDevice: true });
+  });
+
+  it('verifyOtp sends POST /iam/two-factor/verify-otp with code and trustDevice and drops the session token of the answer', async () => {
+    const { client, lastBody, lastInit, lastUrl } = await wireClient({ body: { token: SESSION_TOKEN, user: { email: 'a@test.com', id: 'u1' } } });
+    const result = await client.twoFactor.verifyOtp({ code: '123456', trustDevice: true });
+    expect(lastUrl()).toBe('https://api.example.com/iam/two-factor/verify-otp');
+    expect(lastInit().method).toBe('POST');
+    expect(lastBody()).toEqual({ code: '123456', trustDevice: true });
+    expect(result.data).toEqual({ user: { email: 'a@test.com', id: 'u1' } });
+  });
+
+  it('verifyOtp keeps a JWT the server put into the answer on purpose (cookies: false)', async () => {
+    const jwt = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1MSJ9.c2lnbmF0dXJl';
+    const { client } = await wireClient({ body: { token: jwt, user: { email: 'a@test.com', id: 'u1' } } });
+    expect((await client.twoFactor.verifyOtp({ code: '123456' })).data).toMatchObject({ token: jwt });
+  });
+
+  it('enable with method otp sends the method and the hashed password', async () => {
+    const { client, lastBody, lastUrl } = await wireClient({ body: { method: 'otp' } });
+    const result = await client.twoFactor.enable({ method: 'otp', password: PLAINTEXT });
+    expect(lastUrl()).toBe('https://api.example.com/iam/two-factor/enable');
+    expect(lastBody()).toEqual({ method: 'otp', password: await ltSha256(PLAINTEXT) });
+    expect(result.data).toEqual({ method: 'otp' });
   });
 });
 
@@ -219,7 +269,7 @@ describe('createLtAuthClient — the listed surface is the whole surface', () =>
       ].sort(),
     );
     expect(Object.keys(client.signIn).sort()).toEqual(['email', 'social']);
-    expect(Object.keys(client.twoFactor).sort()).toEqual(['disable', 'enable', 'generateBackupCodes', 'verifyBackupCode', 'verifyTotp']);
+    expect(Object.keys(client.twoFactor).sort()).toEqual(['disable', 'enable', 'generateBackupCodes', 'sendOtp', 'verifyBackupCode', 'verifyOtp', 'verifyTotp']);
     expect(Object.keys(client.passkey).sort()).toEqual(['deletePasskey', 'listUserPasskeys', 'updatePasskey']);
   });
 

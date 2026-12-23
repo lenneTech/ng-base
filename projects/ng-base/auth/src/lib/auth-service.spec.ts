@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { LT_RUNTIME_CONFIG, LT_RUNTIME_CONFIG_DEFAULTS, ltSha256, mergeLtRuntimeConfig, type LtRuntimeConfig } from '@lenne.tech/ng-base';
 
-import { LT_AUTH_INPUT_OPTIONS, LT_AUTH_SIGN_OUT_HOOKS, LtAuthStore, type LtAuthOptions } from '@lenne.tech/ng-base/auth/provide';
+import { LT_AUTH_INPUT_OPTIONS, LT_AUTH_SIGN_OUT_HOOKS, LtAuthStore, type LtAuthOptions, type LtTwoFactorMethod } from '@lenne.tech/ng-base/auth/provide';
 
 import { LtAuthService } from './auth-service';
 
@@ -601,6 +601,281 @@ describe('LtAuthService — sign-in through a social provider', () => {
       newUserCallbackURL: 'https://other.example.com/welcome',
       provider: 'microsoft',
     });
+  });
+});
+
+/**
+ * Two-factor codes by e-mail (nest-server 12.20.1, `betterAuth.twoFactor.otp`).
+ *
+ * nest-server answers a sign-in that waits for the second factor with `requiresTwoFactor: true` and
+ * `twoFactorMethods`, the factors THIS user can answer with: a user with an authenticator app is named `totp` alone, and
+ * `send-otp` mails them nothing (unless `otp.offerToTotpUsers`). A 2FA page that offered the e-mail code to everybody
+ * would let those users wait for a mail that never comes, so the list reaches the page as `twoFactorMethods()`, and
+ * `verifyOtp` finishes the sign-in exactly as `verifyTotp` does.
+ */
+describe('LtAuthService — two-factor codes by e-mail (nest-server 12.20.1)', () => {
+  /** The answer nest-server gives a sign-in that waits for the second factor. */
+  const waiting = (extra: Record<string, unknown> = {}) => json({ requiresTwoFactor: true, success: false, ...extra });
+
+  function bodyOf(url: string, index = 0): Record<string, unknown> {
+    return JSON.parse(String(calls(url)[index]?.body)) as Record<string, unknown>;
+  }
+
+  /** An API whose `/iam/features` answers `features` (instead of the `{ jwt: true }` of the other tests). */
+  function serveFeatures(features: Record<string, unknown>): void {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      return url === `${IAM}/features` ? json(features) : route(url, init ?? {});
+    });
+  }
+
+  function setupWaiting(answer: () => Response): LtAuthService {
+    const auth = setup();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    route = (url) => (url === `${IAM}/sign-in/email` ? answer() : json({}));
+    return auth;
+  }
+
+  it.each([[['otp']], [['totp']], [['otp', 'totp']]])('takes %j from the sign-in answer', async (named) => {
+    const auth = setupWaiting(() => waiting({ twoFactorMethods: named }));
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    expect(auth.twoFactorMethods()).toEqual(named);
+    expect(auth.isAuthenticated()).toBe(false);
+  });
+
+  it('has the list in place when the 2FA page opens', async () => {
+    const auth = setup();
+    let seen: readonly LtTwoFactorMethod[] = [];
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockImplementation(async () => {
+      seen = auth.twoFactorMethods();
+      return true;
+    });
+    route = (url) => (url === `${IAM}/sign-in/email` ? waiting({ twoFactorMethods: ['otp'] }) : json({}));
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    expect(seen).toEqual(['otp']);
+  });
+
+  it('reads the authenticator app alone from an API before 12.20.1, which names no methods', async () => {
+    serveFeatures({ jwt: true, twoFactor: true });
+    const auth = setupWaiting(() => waiting());
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    expect(auth.twoFactorMethods()).toEqual(['totp']);
+  });
+
+  it('falls back to what /iam/features offers when a newer API could not name them for this user', async () => {
+    serveFeatures({ jwt: true, twoFactor: true, twoFactorMethods: ['otp', 'totp'] });
+    const auth = setupWaiting(() => waiting());
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    expect(auth.twoFactorMethods()).toEqual(['otp', 'totp']);
+  });
+
+  it('takes Better Auth’s own answer shape (twoFactorRedirect) too', async () => {
+    const auth = setupWaiting(() => json({ twoFactorMethods: ['otp'], twoFactorRedirect: true }));
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    expect(auth.twoFactorMethods()).toEqual(['otp']);
+  });
+
+  it('leaves out a factor it has no method for, and a name given twice', async () => {
+    const auth = setupWaiting(() => waiting({ twoFactorMethods: ['sms', 'otp', 'otp', 42] }));
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    expect(auth.twoFactorMethods()).toEqual(['otp']);
+  });
+
+  it('is empty after a sign-in that did not wait, after a refused one and after one that failed on the way', async () => {
+    let answer: () => Response = () => waiting({ twoFactorMethods: ['otp'] });
+    const auth = setupWaiting(() => answer());
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+
+    answer = () => json({ requiresTwoFactor: false, success: true, user: USER });
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    expect(auth.twoFactorMethods()).toEqual([]);
+
+    await auth.signOut();
+    answer = () => waiting({ twoFactorMethods: ['otp'] });
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    answer = () => json({ code: 'INVALID_EMAIL_OR_PASSWORD', message: 'Invalid email or password' }, 401);
+    await auth.signIn.email({ email: USER.email, password: 'wrong' });
+    expect(auth.twoFactorMethods()).toEqual([]);
+
+    answer = () => waiting({ twoFactorMethods: ['otp'] });
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    answer = () => {
+      throw new TypeError('Failed to fetch');
+    };
+    await auth.signIn.email({ email: USER.email, password: 'secret' }).catch(() => undefined);
+    expect(auth.twoFactorMethods()).toEqual([]);
+    expect(auth.isLoading()).toBe(false);
+  });
+
+  it('is empty after signOut()', async () => {
+    const auth = setupWaiting(() => waiting({ twoFactorMethods: ['otp'] }));
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    await auth.signOut();
+    expect(auth.twoFactorMethods()).toEqual([]);
+  });
+
+  it('survives a session check on the 2FA page that finds no session (the user is not signed in yet)', async () => {
+    const auth = setupWaiting(() => waiting({ twoFactorMethods: ['otp'] }));
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    route = (url) => (url === `${IAM}/get-session` ? json({ message: 'Unauthorized' }, 401) : json({}));
+    await auth.validateSession();
+    auth.clearUser();
+    expect(auth.twoFactorMethods()).toEqual(['otp']);
+  });
+
+  it('sendOtp sends POST /iam/two-factor/send-otp with the pending two-factor cookie and returns the answer', async () => {
+    const auth = setup();
+    route = (url) => (url === `${IAM}/two-factor/send-otp` ? json({ status: true }) : json({}));
+    const result = await auth.twoFactor.sendOtp();
+    expect(result.data).toEqual({ status: true });
+    expect(calls(`${IAM}/two-factor/send-otp`)[0]?.method).toBe('POST');
+    expect(calls(`${IAM}/two-factor/send-otp`)[0]?.credentials).toBe('include');
+    expect(bodyOf(`${IAM}/two-factor/send-otp`)).toEqual({});
+
+    await auth.twoFactor.sendOtp({ trustDevice: true });
+    expect(bodyOf(`${IAM}/two-factor/send-otp`, 1)).toEqual({ trustDevice: true });
+  });
+
+  it('verifyOtp signs in on the cookie session, keeps the session token out of every cookie, fetches the JWT and empties the list', async () => {
+    const auth = setupWaiting(() => waiting({ twoFactorMethods: ['otp'] }));
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    route = (url) => (url === `${IAM}/two-factor/verify-otp` ? json({ token: 'session-token', user: USER }) : url === `${IAM}/token` ? json({ token: 'eyJ0.real.jwt' }) : json({}));
+    const result = await auth.twoFactor.verifyOtp({ code: '123456', trustDevice: true });
+    await flush();
+    expect(bodyOf(`${IAM}/two-factor/verify-otp`)).toEqual({ code: '123456', trustDevice: true });
+    expect(JSON.stringify(result)).not.toContain('session-token');
+    expect(auth.user()?.id).toBe('u1');
+    expect(auth.authMode()).toBe('cookie');
+    expect(cookieToken()).toBe('eyJ0.real.jwt');
+    expect(document.cookie).not.toContain('session-token');
+    expect(auth.twoFactorMethods()).toEqual([]);
+  });
+
+  it('verifyOtp takes a JWT the server put into the answer (cookies: false) and switches to JWT mode', async () => {
+    const auth = setup();
+    route = (url) => (url === `${IAM}/two-factor/verify-otp` ? json({ token: BODY_JWT, user: USER }) : json({}));
+    await auth.twoFactor.verifyOtp({ code: '123456' });
+    expect(auth.isJwtMode()).toBe(true);
+    expect(auth.jwtToken()).toBe(BODY_JWT);
+    expect(calls(`${IAM}/token`)).toHaveLength(0);
+  });
+
+  it('verifyOtp signs nobody in on a wrong code and keeps the list for the next try', async () => {
+    const auth = setupWaiting(() => waiting({ twoFactorMethods: ['otp'] }));
+    await auth.signIn.email({ email: USER.email, password: 'secret' });
+    route = (url) => (url === `${IAM}/two-factor/verify-otp` ? json({ code: 'INVALID_CODE', message: 'Invalid code' }, 401) : json({}));
+    const result = await auth.twoFactor.verifyOtp({ code: '000000' });
+    expect(result.error?.status).toBe(401);
+    expect(auth.isAuthenticated()).toBe(false);
+    expect(cookieToken()).toBeNull();
+    expect(auth.twoFactorMethods()).toEqual(['otp']);
+  });
+
+  it('empties the list after any other completed sign-in too (verifyTotp, verifyBackupCode, social ID token)', async () => {
+    const finishers: [string, (auth: LtAuthService) => Promise<unknown>][] = [
+      [`${IAM}/two-factor/verify-totp`, (auth) => auth.twoFactor.verifyTotp({ code: '123456' })],
+      [`${IAM}/two-factor/verify-backup-code`, (auth) => auth.twoFactor.verifyBackupCode({ code: 'backup-1' })],
+      [`${IAM}/sign-in/social`, (auth) => auth.signIn.social({ idToken: { token: 'provider-id-token' }, provider: 'microsoft' })],
+    ];
+    for (const [path, finish] of finishers) {
+      TestBed.resetTestingModule();
+      clearCookies();
+      const auth = setupWaiting(() => waiting({ twoFactorMethods: ['otp', 'totp'] }));
+      await auth.signIn.email({ email: USER.email, password: 'secret' });
+      expect(auth.twoFactorMethods()).toEqual(['otp', 'totp']);
+      route = (url) => (url === path ? json({ token: 'session-token', user: USER }) : json({}));
+      await finish(auth);
+      expect(auth.user()?.id).toBe('u1');
+      expect(auth.twoFactorMethods()).toEqual([]);
+    }
+  });
+
+  it('enable({ method: "otp" }) stores the signed-in user with twoFactorEnabled in the mode it had, and takes the JWT of the new session', async () => {
+    signedIn('jwt');
+    const auth = setup();
+    route = (url, init) =>
+      url === `${IAM}/two-factor/enable` ? json({ method: 'otp', token: BODY_JWT }) : bearerOf(init) === `Bearer ${BODY_JWT}` ? json({ ok: true }) : json({}, 401);
+    const result = await auth.twoFactor.enable({ method: 'otp', password: 'secret' });
+    expect(result.data).toMatchObject({ method: 'otp' });
+    expect(bodyOf(`${IAM}/two-factor/enable`)).toEqual({ method: 'otp', password: await ltSha256('secret') });
+    expect(auth.user()).toMatchObject({ id: 'u1', twoFactorEnabled: true });
+    expect(auth.is2FAEnabled()).toBe(true);
+    expect(cookieState()?.user).toMatchObject({ twoFactorEnabled: true });
+    expect(auth.authMode()).toBe('jwt');
+    expect(auth.jwtToken()).toBe(BODY_JWT);
+  });
+
+  it('enable({ method: "otp" }) hands on the backup codes the API created with it (nest-server 12.20.1)', async () => {
+    signedIn('cookie');
+    const auth = setup();
+    route = (url) => (url === `${IAM}/two-factor/enable` ? json({ backupCodes: ['b1', 'b2'], method: 'otp' }) : json({}));
+    const result = await auth.twoFactor.enable({ method: 'otp', password: 'secret' });
+    expect(result.data).toEqual({ backupCodes: ['b1', 'b2'], method: 'otp' });
+    expect(auth.user()).toMatchObject({ twoFactorEnabled: true });
+  });
+
+  it('enable for the authenticator app changes nothing: 2FA is on only once verifyTotp confirms a code', async () => {
+    signedIn('cookie');
+    const auth = setup();
+    route = (url) => (url === `${IAM}/two-factor/enable` ? json({ backupCodes: ['b1'], method: 'totp', totpURI: 'otpauth://totp/x' }) : json({}));
+    await auth.twoFactor.enable({ password: 'secret' });
+    expect(auth.user()?.twoFactorEnabled).toBeUndefined();
+  });
+
+  it('enable changes nothing when the server refuses', async () => {
+    signedIn('cookie');
+    const auth = setup();
+    route = (url) => (url === `${IAM}/two-factor/enable` ? json({ code: 'OTP_NOT_CONFIGURED', message: 'OTP not configured' }, 400) : json({}));
+    const result = await auth.twoFactor.enable({ method: 'otp', password: 'secret' });
+    expect(result.error?.status).toBe(400);
+    expect(auth.user()?.twoFactorEnabled).toBeUndefined();
+  });
+
+  it('enable marks nobody after a sign-out that came while the request was on its way, not even the next user', async () => {
+    signedIn('cookie');
+    const auth = setup();
+    let answer!: (response: Response) => void;
+    route = (url) => (url === `${IAM}/two-factor/enable` ? new Promise<Response>((resolve) => (answer = resolve)) : json({}));
+    const enabling = auth.twoFactor.enable({ method: 'otp', password: 'secret' });
+    await flush();
+    await auth.signOut();
+    auth.setUser({ email: 'b@example.com', id: 'u2' });
+    answer(json({ method: 'otp' }));
+    await enabling;
+    expect(auth.user()?.id).toBe('u2');
+    expect(auth.user()?.twoFactorEnabled).toBeUndefined();
+  });
+
+  it('types: a page can pick the verify method and call it, enable answers per method, unknown factors do not compile', async () => {
+    const auth = setup();
+    route = () => json({ code: 'INVALID_CODE', message: 'Invalid code' }, 401);
+    // The starter's 2FA page picks one of them; a union of differing signatures would not be callable.
+    const pick = (method: LtTwoFactorMethod | 'backup') =>
+      method === 'otp' ? auth.twoFactor.verifyOtp : method === 'totp' ? auth.twoFactor.verifyTotp : auth.twoFactor.verifyBackupCode;
+    expect((await pick('otp')({ code: '123456', trustDevice: true })).error?.status).toBe(401);
+    const methods: readonly LtTwoFactorMethod[] = auth.twoFactorMethods();
+    expect(methods).toEqual([]);
+
+    // Compile-time only: never called.
+    const typeOnly = async (method: LtTwoFactorMethod) => {
+      const totp = await auth.twoFactor.enable({ password: 'secret' });
+      const uri: string | undefined = totp.data?.totpURI;
+      const otp = await auth.twoFactor.enable({ method: 'otp', password: 'secret' });
+      const enabled: 'otp' | undefined = otp.data?.method;
+      const otpBackupCodes: string[] | undefined = otp.data?.backupCodes;
+      // @ts-expect-error the e-mail code has no authenticator URI
+      const noUri: unknown = otp.data?.totpURI;
+      const either = await auth.twoFactor.enable({ method, password: 'secret' });
+      // @ts-expect-error either answer: check `method` first
+      const unchecked: unknown = either.data?.totpURI;
+      const narrowed: string | undefined = either.data?.method === 'otp' ? undefined : either.data?.totpURI;
+      // @ts-expect-error no method for an SMS code: a page must not offer one
+      await auth.twoFactor.enable({ method: 'sms', password: 'secret' });
+      // @ts-expect-error `newPassword` is not this method's credential
+      await auth.twoFactor.enable({ newPassword: 'plaintext', password: 'secret' });
+      return [uri, enabled, otpBackupCodes, noUri, unchecked, narrowed];
+    };
+    expect(typeof typeOnly).toBe('function');
   });
 });
 

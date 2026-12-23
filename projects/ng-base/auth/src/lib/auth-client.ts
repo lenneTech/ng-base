@@ -8,7 +8,8 @@ import {
   type LtNoStrayCredential,
   type LtPasskey,
   type LtSocialSignInParams,
-  type LtTwoFactorEnableResult,
+  type LtTwoFactorEnableAnswer,
+  type LtTwoFactorMethod,
   type LtUser,
 } from '@lenne.tech/ng-base/auth/provide';
 
@@ -72,15 +73,29 @@ export interface LtAuthClient {
   };
   twoFactor: {
     disable<T extends { password: string }>(params: LtNoStrayCredential<T, 'password'>, options?: LtAuthCallOptions): Promise<LtAuthResponse>;
-    enable<T extends { issuer?: string; password: string }>(
+    /**
+     * `POST <basePath>/two-factor/enable` (password hashed). Without `method` (or `'totp'`) the answer carries the TOTP
+     * URI and the backup codes, 2FA is on once `verifyTotp` confirms a code. `method: 'otp'` (nest-server 12.20.1+ with
+     * `betterAuth.twoFactor.otp`) turns it on at once and answers `{ method: 'otp' }`, with `backupCodes` where the API
+     * creates them.
+     */
+    enable<T extends { issuer?: string; method?: LtTwoFactorMethod; password: string }>(
       params: LtNoStrayCredential<T, 'password'>,
       options?: LtAuthCallOptions,
-    ): Promise<LtAuthResponse<LtTwoFactorEnableResult>>;
+    ): Promise<LtAuthResponse<LtTwoFactorEnableAnswer<T>>>;
     generateBackupCodes<T extends { password: string }>(
       params: LtNoStrayCredential<T, 'password'>,
       options?: LtAuthCallOptions,
     ): Promise<LtAuthResponse<{ backupCodes: string[] }>>;
+    /**
+     * `POST <basePath>/two-factor/send-otp` (nest-server 12.20.1+ with `betterAuth.twoFactor.otp`): mail a sign-in code to
+     * the user whose sign-in waits for the second factor. Answers `{ status: true }` also when the server mails nothing
+     * (a user with an authenticator app, unless the API sets `otp.offerToTotpUsers`). No credential travels.
+     */
+    sendOtp(params?: { trustDevice?: boolean }, options?: LtAuthCallOptions): Promise<LtAuthResponse<{ status: boolean }>>;
     verifyBackupCode(params: { code: string; disableSession?: boolean; trustDevice?: boolean }, options?: LtAuthCallOptions): Promise<LtAuthResponse>;
+    /** `POST <basePath>/two-factor/verify-otp` with the code from the mail; the answer is handled like `verifyTotp`'s. */
+    verifyOtp(params: { code: string; trustDevice?: boolean }, options?: LtAuthCallOptions): Promise<LtAuthResponse>;
     verifyTotp(params: { code: string; trustDevice?: boolean }, options?: LtAuthCallOptions): Promise<LtAuthResponse>;
   };
   verifyEmail(params: { callbackURL?: string; token: string }, options?: LtAuthCallOptions): Promise<LtAuthResponse>;
@@ -190,7 +205,7 @@ export async function createLtAuthClient(config: LtAuthClientConfig): Promise<Lt
   // The fetch options of a call that takes a body: Better Auth's proxy reads them from its SECOND argument as they are
   // (`{ fetchOptions }` there would be ignored). Calls without a body pass `{ fetchOptions }` as their first argument.
   const withOptions = (options?: LtAuthCallOptions) => (options ? [options] : []);
-  // Better Auth answers `two-factor/verify-totp`, `verify-backup-code`, `sign-in/social` with `idToken` and
+  // Better Auth answers `two-factor/verify-totp`, `verify-otp`, `verify-backup-code`, `sign-in/social` with `idToken` and
   // `change-password` with `revokeOtherSessions` with `{ token, user }`; nest-server 12.11.1 puts the new session's token
   // into the answers of `two-factor/enable` and `disable` as well (both replace the session). With cookies on, the token is
   // the opaque session token (the value of the httpOnly `iam.session_token`). It is dropped from the answer, so no caller
@@ -241,7 +256,9 @@ export async function createLtAuthClient(config: LtAuthClientConfig): Promise<Lt
         withoutSessionToken(await call(['twoFactor', 'enable'], [await hashed(params as Record<string, unknown>, ['password'], 'twoFactor.enable'), ...withOptions(options)])),
       generateBackupCodes: async (params, options) =>
         call(['twoFactor', 'generateBackupCodes'], [await hashed(params as Record<string, unknown>, ['password'], 'twoFactor.generateBackupCodes'), ...withOptions(options)]),
+      sendOtp: (params, options) => call(['twoFactor', 'sendOtp'], [params ?? {}, ...withOptions(options)]),
       verifyBackupCode: async (params, options) => withoutSessionToken(await call(['twoFactor', 'verifyBackupCode'], [params, ...withOptions(options)])),
+      verifyOtp: async (params, options) => withoutSessionToken(await call(['twoFactor', 'verifyOtp'], [params, ...withOptions(options)])),
       verifyTotp: async (params, options) => withoutSessionToken(await call(['twoFactor', 'verifyTotp'], [params, ...withOptions(options)])),
     },
     verifyEmail: (params, options) => call(['verifyEmail'], [{ query: params }, ...withOptions(options)]),

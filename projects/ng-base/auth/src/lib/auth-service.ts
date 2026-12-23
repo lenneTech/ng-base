@@ -1,8 +1,9 @@
-import { inject, Service, type Signal } from '@angular/core';
+import { inject, Service, signal, type Signal } from '@angular/core';
 import { LtApiUrlService, ltArrayBufferToBase64Url, ltBase64UrlToUint8Array } from '@lenne.tech/ng-base';
 import {
   LT_AUTH_OPTIONS,
   LtAuthStore,
+  ltTwoFactorMethods,
   readLtAuthAnswer,
   type LtAuthCallOptions,
   type LtAuthFeatures,
@@ -13,7 +14,8 @@ import {
   type LtPasskeyAuthResult,
   type LtPasskeyRegisterResult,
   type LtSocialSignInParams,
-  type LtTwoFactorEnableResult,
+  type LtTwoFactorEnableAnswer,
+  type LtTwoFactorMethod,
   type LtUser,
   type LtUserInput,
 } from '@lenne.tech/ng-base/auth/provide';
@@ -67,6 +69,7 @@ export class LtAuthService {
   private readonly options = inject(LT_AUTH_OPTIONS);
   private readonly i18n = injectLtAuthI18n();
   private clientRequest: Promise<LtAuthClient> | null = null;
+  private readonly twoFactorMethodsState = signal<readonly LtTwoFactorMethod[]>([]);
 
   // ── state (the store's signals) ────────────────────────────────────────────────────────────────────────────────────
   /** Signed-in user (from the auth-state cookie, refreshed by `validateSession()` and every sign-in). */
@@ -87,6 +90,21 @@ export class LtAuthService {
   readonly features: Signal<LtAuthFeatures> = this.store.features;
   /** Whether passkeys can be used: enabled in the options, backend feature on and WebAuthn available in this browser. */
   readonly passkeySupported: Signal<boolean> = this.store.passkeySupported;
+  /**
+   * The second factors the sign-in that waits for one can be finished with, from the answer of `signIn.email()`
+   * (`twoFactorMethods`, nest-server 12.20.1+): `['totp']`, `['otp']` or both. Empty while no sign-in waits; emptied by a
+   * sign-in that did not wait, a refused or failed one, any completed sign-in (`verifyTotp`, `verifyOtp`,
+   * `verifyBackupCode`, social, passkey) and `signOut()`, not by a session check that finds no session (the 2FA page
+   * runs one before the user is signed in).
+   *
+   * Offer the e-mail code only while this contains `'otp'`: a user with an authenticator app is named `totp` alone, and
+   * `twoFactor.sendOtp()` mails them nothing (unless the API sets `otp.offerToTotpUsers`). An answer that waits without
+   * naming them comes from an API before 12.20.1, which knew only the authenticator app (`['totp']`), or from a newer one
+   * that could not read them for this user (then `features().twoFactorMethods`, what the API offers at all). The list
+   * lives in this tab's memory: a reload of the 2FA page empties it. Backup codes are never listed,
+   * `verifyBackupCode()` works whatever it holds.
+   */
+  readonly twoFactorMethods: Signal<readonly LtTwoFactorMethod[]> = this.twoFactorMethodsState.asReadonly();
 
   /**
    * The hashing Better Auth client (see {@link LtAuthClient}), created once per app on first use. Better Auth is loaded
@@ -143,7 +161,8 @@ export class LtAuthService {
   // ── sign-in / sign-up / sign-out ───────────────────────────────────────────────────────────────────────────────────
   /**
    * Email sign-in (password hashed). A second factor (`requiresTwoFactor` from nest-server or `twoFactorRedirect` from
-   * Better Auth) navigates to `twoFactorRedirectPath` (keeping the current `redirect` query parameter) and sets no user. A JWT-shaped body token (nest-server
+   * Better Auth) puts the factors the user can answer with into {@link twoFactorMethods}, navigates to
+   * `twoFactorRedirectPath` (keeping the current `redirect` query parameter) and sets no user. A JWT-shaped body token (nest-server
    * `cookies: false`) switches to JWT mode; otherwise the session cookie is used (plus a background JWT when the API reports `jwt: true`).
    */
   readonly signIn = {
@@ -152,8 +171,12 @@ export class LtAuthService {
       options?: LtAuthCallOptions,
     ): Promise<LtAuthResponse> =>
       this.store.withLoading(async () => {
+        // A refused or failed attempt leaves no list of an earlier one behind
+        this.twoFactorMethodsState.set([]);
         const result = await (await this.getClient()).signIn.email(params, options);
         if (readLtAuthAnswer(result).twoFactor) {
+          // Before the navigation: the 2FA page reads the list when it opens
+          this.twoFactorMethodsState.set(await this.pendingTwoFactorMethods(result));
           this.store.navigateKeepingRedirect(this.options.twoFactorRedirectPath);
         } else {
           this.store.applyAuthResult(result);
@@ -178,8 +201,8 @@ export class LtAuthService {
         const result = await (await this.getClient()).signIn.social(this.withAppCallbackUrls(params), options);
         // Only an answer that carries the user completes the sign-in here (envelope or, with `throw: true`, the body);
         // a redirect answer or an error changes nothing.
-        if (!result?.error && readLtAuthAnswer(result).user) {
-          await this.store.adoptVerifiedSession(result);
+        if (!result?.error && readLtAuthAnswer(result).user && (await this.store.adoptVerifiedSession(result))) {
+          this.twoFactorMethodsState.set([]);
         }
         return result;
       }),
@@ -195,6 +218,7 @@ export class LtAuthService {
       options?: LtAuthCallOptions,
     ): Promise<LtAuthResponse> =>
       this.store.withLoading(async () => {
+        this.twoFactorMethodsState.set([]);
         const result = await (await this.getClient()).signUp.email(params, options);
         this.store.applyAuthResult(result);
         return result;
@@ -206,6 +230,7 @@ export class LtAuthService {
    * The local state is cleared even when the request fails (offline device). See {@link LtAuthStore.signOut}.
    */
   signOut(options?: LtAuthCallOptions): Promise<void> {
+    this.twoFactorMethodsState.set([]);
     return this.store.signOut(options);
   }
 
@@ -323,6 +348,7 @@ export class LtAuthService {
         if (!user) {
           return { error: this.i18n.t('lt.auth.passkeyFailed'), success: false };
         }
+        this.twoFactorMethodsState.set([]);
         return { success: true, user };
       } catch (error) {
         if (error instanceof Error && error.name === 'NotAllowedError') {
@@ -412,21 +438,43 @@ export class LtAuthService {
     update: async (id: string, name: string): Promise<LtAuthResponse> => (await this.getClient()).passkey.updatePasskey({ id, name }),
   };
 
-  // ── two-factor (TOTP + backup codes) ───────────────────────────────────────────────────────────────────────────────
+  // ── two-factor (TOTP, e-mail codes, backup codes) ──────────────────────────────────────────────────────────────────
   /**
-   * Two-factor methods (passwords hashed). `verifyTotp` / `verifyBackupCode` set the user on success and return the answer
-   * without Better Auth's opaque session token (a JWT of `cookies: false` stays). `enable` / `disable` replace the session
-   * in nest-server 12.11: a JWT in their answer (12.11.1) replaces the stored one (see {@link LtAuthStore.adoptRotatedJwt}).
+   * Two-factor methods (passwords hashed). `verifyTotp` / `verifyOtp` / `verifyBackupCode` set the user on success and
+   * return the answer without Better Auth's opaque session token (a JWT of `cookies: false` stays); the three share one
+   * signature, so a page can pick one (`useOtp ? verifyOtp : verifyTotp`) and call it. `enable` / `disable` replace the
+   * session in nest-server 12.11: a JWT in their answer (12.11.1) replaces the stored one (see
+   * {@link LtAuthStore.adoptRotatedJwt}).
+   *
+   * E-mail codes (nest-server 12.20.1+ with `betterAuth.twoFactor.otp`): `sendOtp()` mails a code to the user whose
+   * sign-in waits (offer it only while {@link twoFactorMethods} contains `'otp'`), `verifyOtp()` finishes the sign-in.
+   * `enable({ password, method: 'otp' })` turns 2FA on at once and stores the signed-in user with
+   * `twoFactorEnabled: true`, keeping the transport; without `method` the authenticator app is on only once
+   * `verifyTotp()` confirms a code, as before.
    */
   readonly twoFactor = {
     disable: async <T extends { password: string }>(params: LtNoStrayCredential<T, 'password'>): Promise<LtAuthResponse> =>
       this.adoptRotatedJwt(await (await this.getClient()).twoFactor.disable(params)),
-    enable: async <T extends { issuer?: string; password: string }>(params: LtNoStrayCredential<T, 'password'>): Promise<LtAuthResponse<LtTwoFactorEnableResult>> =>
-      this.adoptRotatedJwt(await (await this.getClient()).twoFactor.enable(params)),
+    enable: async <T extends { issuer?: string; method?: LtTwoFactorMethod; password: string }>(
+      params: LtNoStrayCredential<T, 'password'>,
+    ): Promise<LtAuthResponse<LtTwoFactorEnableAnswer<T>>> => {
+      const enabling = this.store.user()?.id;
+      const result = this.adoptRotatedJwt(await (await this.getClient()).twoFactor.enable(params));
+      const user = this.store.user();
+      // Only the user who asked is marked: after a sign-out while the request was on its way, nobody or another user is
+      // signed in, and neither has switched anything on.
+      if (!result?.error && (result?.data as { method?: unknown } | null | undefined)?.method === 'otp' && enabling && user?.id === enabling) {
+        this.store.setUser({ ...user, twoFactorEnabled: true });
+      }
+      return result;
+    },
     generateBackupCodes: async <T extends { password: string }>(params: LtNoStrayCredential<T, 'password'>): Promise<LtAuthResponse<{ backupCodes: string[] }>> =>
       (await this.getClient()).twoFactor.generateBackupCodes(params),
+    sendOtp: async (params?: { trustDevice?: boolean }): Promise<LtAuthResponse<{ status: boolean }>> => (await this.getClient()).twoFactor.sendOtp(params),
     verifyBackupCode: async (params: { code: string; trustDevice?: boolean }): Promise<LtAuthResponse> =>
       this.adoptVerifiedSession(await (await this.getClient()).twoFactor.verifyBackupCode(params)),
+    verifyOtp: async (params: { code: string; trustDevice?: boolean }): Promise<LtAuthResponse> =>
+      this.adoptVerifiedSession(await (await this.getClient()).twoFactor.verifyOtp(params)),
     verifyTotp: async (params: { code: string; trustDevice?: boolean }): Promise<LtAuthResponse> =>
       this.adoptVerifiedSession(await (await this.getClient()).twoFactor.verifyTotp(params)),
   };
@@ -501,8 +549,23 @@ export class LtAuthService {
     if (!result || result.error || !result.data) {
       return result;
     }
-    await this.store.adoptVerifiedSession(result);
+    if (await this.store.adoptVerifiedSession(result)) {
+      this.twoFactorMethodsState.set([]);
+    }
     return result;
+  }
+
+  /**
+   * The second factors a sign-in answer that waits for one names. Without a list: what `GET /iam/features` offers
+   * (nest-server 12.20.1+ that could not read the list for this user), else the authenticator app (an API before
+   * 12.20.1 knew no other).
+   */
+  private async pendingTwoFactorMethods(result: unknown): Promise<LtTwoFactorMethod[]> {
+    const named = readLtAuthAnswer(result).twoFactorMethods;
+    if (named) {
+      return named;
+    }
+    return ltTwoFactorMethods((await this.store.ensureFeatures())['twoFactorMethods']) ?? ['totp'];
   }
 }
 

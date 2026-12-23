@@ -1145,6 +1145,7 @@ describe('readLtAuthAnswer — nest-server and Better Auth answer shapes', () =>
       jwt: null,
       session: true,
       twoFactor: false,
+      twoFactorMethods: null,
       user,
     });
     expect(readLtAuthAnswer({ requiresTwoFactor: true, success: false })).toMatchObject({ session: false, twoFactor: true, user: null });
@@ -1155,6 +1156,15 @@ describe('readLtAuthAnswer — nest-server and Better Auth answer shapes', () =>
     expect(readLtAuthAnswer({ data: { token: 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1MSJ9.c2ln', user } }).jwt).toBe('eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1MSJ9.c2ln');
     expect(readLtAuthAnswer({ data: { redirect: false, token: 'opaque-session-token', user } })).toMatchObject({ jwt: null, session: true });
     expect(readLtAuthAnswer({ data: { twoFactorRedirect: true } }).twoFactor).toBe(true);
+  });
+
+  it('reads the second factors a waiting sign-in names (nest-server 12.20.1), known ones only and each once', () => {
+    expect(readLtAuthAnswer({ data: { requiresTwoFactor: true, success: false, twoFactorMethods: ['otp', 'totp'] } }).twoFactorMethods).toEqual(['otp', 'totp']);
+    expect(readLtAuthAnswer({ requiresTwoFactor: true, twoFactorMethods: ['totp'] }).twoFactorMethods).toEqual(['totp']);
+    expect(readLtAuthAnswer({ data: { twoFactorMethods: ['sms', 'otp', 'otp', 7], twoFactorRedirect: true } }).twoFactorMethods).toEqual(['otp']);
+    // An API before 12.20.1 names none
+    expect(readLtAuthAnswer({ data: { requiresTwoFactor: true, success: false } }).twoFactorMethods).toBeNull();
+    expect(readLtAuthAnswer({ data: { requiresTwoFactor: true, twoFactorMethods: 'otp' } }).twoFactorMethods).toBeNull();
   });
 
   it('proves no session for a bare user, an error or success: false', () => {

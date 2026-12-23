@@ -5,7 +5,7 @@ import { isLtAbsoluteUrl, LT_RUNTIME_CONFIG, ltCredentialsFetch, LtApiUrlService
 
 import { LT_AUTH_OPTIONS } from './auth-options';
 import { isLtJwtShaped, LtAuthStateService, ltJwtExpiresWithin, toLtStoredAuthState } from './auth-state';
-import type { LtAuthCallOptions, LtAuthFeatures, LtAuthMode, LtUser, LtUserInput } from './auth-types';
+import type { LtAuthCallOptions, LtAuthFeatures, LtAuthMode, LtTwoFactorMethod, LtUser, LtUserInput } from './auth-types';
 import { isLtApiRequest, isLtAuthEndpoint, LT_AUTH_PUBLIC_PATHS, ltRequestUrl, ltUrlRequiresCookies } from './auth-urls';
 import { createLtSessionLossDetector } from './session-loss';
 
@@ -54,6 +54,11 @@ export interface LtAuthAnswer {
   session: boolean;
   /** A second factor is required (`requiresTwoFactor` from nest-server, `twoFactorRedirect` from Better Auth). */
   twoFactor: boolean;
+  /**
+   * The second factors the answer names (`twoFactorMethods`, nest-server 12.20.1+), each once and only the ones ng-base
+   * has a method for; `null` when the answer names none (an API before 12.20.1, or no second factor required).
+   */
+  twoFactorMethods: LtTwoFactorMethod[] | null;
   user: LtUserInput | null;
 }
 
@@ -80,8 +85,17 @@ export function readLtAuthAnswer(result: unknown): LtAuthAnswer {
     jwt: isLtJwtShaped(token) ? token : null,
     session: proven && !failed,
     twoFactor: pick('requiresTwoFactor') === true || pick('twoFactorRedirect') === true,
+    twoFactorMethods: ltTwoFactorMethods(pick('twoFactorMethods')),
     user: user && typeof user === 'object' ? (user as LtUserInput) : null,
   };
+}
+
+/** The known second factors of a `twoFactorMethods` value, each once; `null` when it is no list. */
+export function ltTwoFactorMethods(value: unknown): LtTwoFactorMethod[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  return [...new Set(value.filter((method): method is LtTwoFactorMethod => method === 'otp' || method === 'totp'))];
 }
 
 /**
@@ -112,17 +126,13 @@ export class LtAuthStore {
   private readonly isServer = isPlatformServer(inject(PLATFORM_ID));
 
   // ── state ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-  /** A non-JWT value in the JWT cookie (opaque session token from an older version) is deleted before anything reads it. */
-  private readonly purgedInvalidJwt = this.authState.purgeInvalidJwt();
-  private readonly initialState = this.authState.readState();
+  private readonly initialState = this.readInitialState();
   private readonly transferredFeatures = this.isServer ? null : this.transferState.get(LT_AUTH_FEATURES_STATE_KEY, null);
   private readonly userState = signal<LtUser | null>(this.initialState?.user ?? null);
   private readonly modeState = signal<LtAuthMode>(this.initialState?.authMode === 'jwt' ? 'jwt' : 'cookie');
   private readonly loadingState = signal(false);
   private readonly featuresState = signal<LtAuthFeatures>(this.transferredFeatures ?? {});
   private featuresLoaded = this.transferredFeatures !== null;
-  /** Flags the SSR response transferred with `jwt: false` delete a stored JWT before anything sends it. */
-  private readonly droppedUnservedJwt = this.transferredFeatures ? this.dropJwtUnlessServed(this.transferredFeatures) : undefined;
   private featuresRequest: Promise<LtAuthFeatures> | null = null;
   /** In-flight `GET /token` shared by every 401 of a burst (cookie → JWT switch and stale-JWT refresh alike). */
   private jwtMint: Promise<string | null> | null = null;
@@ -185,6 +195,13 @@ export class LtAuthStore {
   readonly features: Signal<LtAuthFeatures> = this.featuresState.asReadonly();
   /** Whether passkeys can be used: enabled in the options, backend feature on and WebAuthn available in this browser. */
   readonly passkeySupported = computed(() => this.options.enablePasskey && !!this.featuresState()['passkey'] && typeof globalThis.PublicKeyCredential !== 'undefined');
+
+  constructor() {
+    // Flags the SSR response transferred with `jwt: false` delete a stored JWT before anything sends it.
+    if (this.transferredFeatures) {
+      this.dropJwtUnlessServed(this.transferredFeatures);
+    }
+  }
 
   /** The current JWT (JWT mode only), or `null`. */
   jwtToken(): string | null {
@@ -763,6 +780,15 @@ export class LtAuthStore {
       this.modeState.set('cookie');
       this.persistState();
     }
+  }
+
+  /**
+   * The stored state at startup. A non-JWT value in the JWT cookie (opaque session token from an older version) is
+   * deleted first: that also takes a stored JWT mode back to cookie mode, so it has to happen before the state is read.
+   */
+  private readInitialState() {
+    this.authState.purgeInvalidJwt();
+    return this.authState.readState();
   }
 
   private warnJwtUnavailable(reason: string): void {

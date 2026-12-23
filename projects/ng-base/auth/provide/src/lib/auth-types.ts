@@ -57,6 +57,12 @@ export interface LtAuthResponseData {
    * answers carry the opaque session token here, which is never used as JWT.
    */
   token?: string | null;
+  /**
+   * nest-server (12.20.1+) and Better Auth, next to `requiresTwoFactor` / `twoFactorRedirect`: the second factors this
+   * user can finish the sign-in with (`'otp'`, `'totp'`). `LtAuthService.twoFactorMethods()` holds the ones ng-base
+   * has a method for.
+   */
+  twoFactorMethods?: string[];
   /** Set together with `twoFactorRedirect` when the account needs a second factor. */
   twoFactorRedirect?: boolean;
   url?: string;
@@ -96,11 +102,49 @@ export interface LtPasskey {
   [key: string]: unknown;
 }
 
-/** Result of `twoFactor.enable()`: TOTP URI for the QR code plus the backup codes. */
+/**
+ * A second factor a sign-in can be finished with: `totp`, a code from an authenticator app (`twoFactor.verifyTotp()`),
+ * or `otp`, a code by e-mail (`twoFactor.sendOtp()` then `twoFactor.verifyOtp()`, nest-server 12.20.1+ with
+ * `betterAuth.twoFactor.otp`). Backup codes are not a method of their own: `twoFactor.verifyBackupCode()` always works.
+ */
+export type LtTwoFactorMethod = 'otp' | 'totp';
+
+/** Result of `twoFactor.enable()` for the authenticator app (the default): TOTP URI for the QR code plus the backup codes. */
 export interface LtTwoFactorEnableResult {
   backupCodes: string[];
+  /** `'totp'` from Better Auth 1.7 on. */
+  method?: 'totp';
   totpURI: string;
 }
+
+/**
+ * Result of `twoFactor.enable({ method: 'otp' })` (nest-server 12.20.1+ with `betterAuth.twoFactor.otp`): 2FA is on at
+ * once, every sign-in from then on asks for a code by e-mail. No TOTP URI.
+ */
+export interface LtTwoFactorOtpEnableResult {
+  /**
+   * Backup codes for this account, when the API creates them with the e-mail code: nest-server 12.20.1 sends them when
+   * the account has no two-factor record yet, and only `{ method: 'otp' }` when it has one (authenticator app set up, or
+   * the e-mail code already on); Better Auth on its own sends none. Show them once, like the ones of the authenticator app.
+   */
+  backupCodes?: string[];
+  method: 'otp';
+}
+
+/**
+ * What `twoFactor.enable(params)` answers, by the `method` of `params`: without one (or `'totp'`)
+ * {@link LtTwoFactorEnableResult}, with `'otp'` {@link LtTwoFactorOtpEnableResult}, and both when the method is only
+ * known at runtime (check `data.method` first).
+ */
+export type LtTwoFactorEnableAnswer<T> = 'method' extends keyof T
+  ? LtTwoFactorEnableResultFor<undefined extends T['method' & keyof T] ? Exclude<T['method' & keyof T], undefined> | 'totp' : T['method' & keyof T]>
+  : LtTwoFactorEnableResult;
+
+type LtTwoFactorEnableResultFor<M> = [M] extends ['totp']
+  ? LtTwoFactorEnableResult
+  : [M] extends ['otp']
+    ? LtTwoFactorOtpEnableResult
+    : LtTwoFactorEnableResult | LtTwoFactorOtpEnableResult;
 
 /**
  * Parameters of a sign-in through a social provider (`POST <basePath>/sign-in/social`), as Better Auth takes them.

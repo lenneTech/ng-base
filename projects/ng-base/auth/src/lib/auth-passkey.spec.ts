@@ -1,6 +1,6 @@
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { LT_RUNTIME_CONFIG, LT_RUNTIME_CONFIG_DEFAULTS, LtI18nService, mergeLtRuntimeConfig } from '@lenne.tech/ng-base';
 
 import { LtAuthService } from './auth-service';
@@ -105,6 +105,16 @@ describe('authenticateWithPasskey', () => {
     // allowCredentials arrive as base64url and must reach WebAuthn as bytes
     const allow = get.mock.calls[0]![0].publicKey.allowCredentials;
     expect(new Uint8Array(allow[0].id)).toEqual(new TextEncoder().encode('cred-1'));
+  });
+
+  it('ends a sign-in that waited for a second factor: the list of factors is empty afterwards', async () => {
+    const { auth } = setup();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    responses['/sign-in/email'] = () => json({ requiresTwoFactor: true, success: false, twoFactorMethods: ['otp'] });
+    await auth.signIn.email({ email: 'a@example.com', password: 'secret' });
+    expect(auth.twoFactorMethods()).toEqual(['otp']);
+    expect((await auth.authenticateWithPasskey()).success).toBe(true);
+    expect(auth.twoFactorMethods()).toEqual([]);
   });
 
   it('loads the user from the session when the answer carries only a session token, keeping nest-server-only fields', async () => {

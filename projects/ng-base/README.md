@@ -155,6 +155,7 @@ await this.auth.signIn.social({ provider: 'microsoft', callbackURL: '/auth/callb
 this.auth.user();                                     // signal
 this.auth.isAdmin();                                  // computed signal (UX gate only)
 await this.auth.twoFactor.verifyTotp({ code });       // sets the user on success
+await this.auth.twoFactor.verifyOtp({ code });        // the same with a code by e-mail (nest-server 12.20.1)
 await this.auth.authenticateWithPasskey();            // WebAuthn with nest-server challengeId
 await this.auth.signOut();                            // flushes and wipes offline data when provideLtSync() is active
 ```
@@ -172,13 +173,20 @@ next 401 still leads to the login page.
 
 `lt-jwt-token` holds a JWT or nothing. After 2FA, a passkey or a social sign-in never store a token yourself: the service
 puts the session in place, `authenticateWithPasskey()` returns `{ success, error?, user? }`, and `twoFactor.verifyTotp()`
-/ `verifyBackupCode()` / `signIn.social()` drop Better Auth's opaque session token from their answer (a JWT of
+/ `verifyOtp()` / `verifyBackupCode()` / `signIn.social()` drop Better Auth's opaque session token from their answer (a JWT of
 `cookies: false` stays). That covers the returned value, also with `throw: true`; an `onSuccess` hook in the call
 options sees the answer before. `twoFactor.enable()` / `disable()` and `changePassword({ revokeOtherSessions: true })`
 replace the session (nest-server 12.11 binds a JWT to its session): a JWT in their answer replaces the stored one, the
 transport stays, and any other token is dropped from the answer. `setUser(user)` without a mode keeps the transport when
 it updates the signed-in user (same `id`, e.g. `twoFactorEnabled` after switching 2FA on); another user starts on the
 cookie session.
+
+Two-factor codes by e-mail (nest-server 12.20.1 with `betterAuth.twoFactor.otp`): a sign-in that waits for the second
+factor puts the factors this user can answer with into `auth.twoFactorMethods()` (`['otp']`, `['totp']` or both) before
+it navigates to the 2FA page. Offer the e-mail code only while that list contains `'otp'`; then `twoFactor.sendOtp()`
+mails a code and `twoFactor.verifyOtp({ code })` finishes the sign-in like `verifyTotp()`. `twoFactor.enable({ password,
+method: 'otp' })` turns 2FA on at once and stores the signed-in user with `twoFactorEnabled: true`. Without a list in the
+answer (an API before 12.20.1) the list is `['totp']`. Details in `docs/3.authentication.md`.
 
 **The session cookie is the default; a JWT only comes when the API opts in.** ng-base asks `/iam/token` only when
 `GET /iam/features` reports `jwt: true` (nest-server 11.13.0 or later with `betterAuth.jwt` on; from 12.16.0 on the default
@@ -418,6 +426,11 @@ session taken from the answer, `setUser()` keeping the transport for the same us
   detection after hydration overwrites typed text even with `withEventReplay()` (measured in the playground E2E), so
   fields are snapshot before and restored after hydration. `ltAngularRequestHandler()` also writes a guard into the
   HTML that blocks the native submit of forms without `action` before hydration (no password in a GET URL).
+- Two-factor codes by e-mail: an answer without a list falls back to `/iam/features` even when the app has not loaded
+  it yet (the service fetches it).
+  `twoFactor.enable()` answers a type per `method`, and `enable({ method: 'otp' })` marks the user as long as the same
+  user is signed in when the answer arrives (nuxt-extensions compares the sign-out epoch, which skips the same user
+  signing in again).
 - Not ported: the form-label association repair (a Nuxt UI/reka-ui id divergence that Angular's id handling does not
   have).
 
