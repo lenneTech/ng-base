@@ -8,6 +8,39 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [22.3.2] - 2026-12-23
+
+Two-factor sign-in with a code by e-mail, for APIs on nest-server 12.20.1 that switch it on. Apps take the update over as
+is: without `betterAuth.twoFactor.otp` in the API nothing changes. To offer the e-mail code, extend the 2FA page as
+described in [docs/3.authentication.md](docs/3.authentication.md). Built and tested against Angular 22.3.4 and
+nest-server 12.20.1.
+
+### Added
+
+- Auth: two-factor codes by e-mail (nest-server 12.20.1 with `betterAuth.twoFactor.otp`).
+  - `LtAuthService.twoFactorMethods()` holds the second factors a waiting sign-in names (`['otp']`, `['totp']` or both;
+    `['totp']` from an API before 12.20.1), set before the navigation to the 2FA page. Offer the e-mail code only where
+    the list contains `'otp'`.
+  - `twoFactor.sendOtp()` mails a code, `twoFactor.verifyOtp()` finishes the sign-in like `verifyTotp()` (same signature,
+    the session token never reaches a cookie).
+  - `twoFactor.enable({ password, method: 'otp' })` turns 2FA on at once, answers `{ method: 'otp' }` (with
+    `backupCodes` where the API creates them) and stores the user with `twoFactorEnabled: true`. `enable()` answers a
+    type per `method`.
+  - The client (`getClient()`) has `sendOtp` and `verifyOtp` as well, and `readLtAuthAnswer()` reads `twoFactorMethods`.
+    New types: `LtTwoFactorMethod`, `LtTwoFactorOtpEnableResult`, `LtTwoFactorEnableAnswer`.
+
+### Changed
+
+- Dependencies: Angular 22.3.4 (CLI, build and SSR 22.3.2), `better-auth` and `@better-auth/passkey` 1.7.31, `@ng-icons`
+  36.2.1, `tw-animate-css` 1.5.0, `@playwright/test` 1.66.1, oxlint 1.99.0, oxfmt 0.84.0. The peer ranges stay as they
+  are.
+
+### Security
+
+- `domutils` 4.1.2 and `semver` 7.8.6 in the lockfile (two high and five moderate advisories in the SSR and build
+  toolchain). `domutils` reaches apps through `@angular/ssr`: run `pnpm update domutils --depth Infinity` in an app whose
+  `pnpm audit` reports it.
+
 ## [22.3.1] - 2026-12-13
 
 A JWT mode against an API whose feature flags carry no `jwt` flag goes back to the session cookie instead of failing
