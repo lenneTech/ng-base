@@ -8,6 +8,23 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [22.3.3] - 2026-12-25
+
+Maintenance release: the library code is the same as in 22.3.2. Apps take the update over as is. Built and tested against
+Angular 22.3.4 and nest-server 12.22.1.
+
+### Changed
+
+- Docs: a 2FA page of your own keeps the names of the second factors in its history entry. `twoFactorMethods()` is empty
+  after a reload, and a phone browser reloads a tab it dropped while the user read the mail. ng-base-starter shows how,
+  see [docs/3.authentication.md](docs/3.authentication.md).
+- Dependencies (development only): `better-auth` and `@better-auth/passkey` 1.7.32, `@angular/cdk` 22.3.5. The peer
+  ranges stay as they are.
+
+### Security
+
+- `ws` 8.23.4 in the lockfile. Only the test tooling of this repository uses it, the published package does not contain it.
+
 ## [22.3.2] - 2026-12-23
 
 Two-factor sign-in with a code by e-mail, for APIs on nest-server 12.20.1 that switch it on. Apps take the update over as
