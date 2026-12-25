@@ -17,11 +17,11 @@ import {
 
 describe('runtime config script', () => {
   it('escapes characters that could break out of the script element', () => {
-    const serialized = serializeLtRuntimeConfig({ siteUrl: '</script><!-- &  ' });
+    const serialized = serializeLtRuntimeConfig({ siteUrl: '</script><!-- & \u2028' });
     expect(serialized).not.toContain('<');
     expect(serialized).not.toContain('>');
     expect(serialized).not.toContain('&');
-    expect(JSON.parse(serialized)).toEqual({ siteUrl: '</script><!-- &  ' });
+    expect(JSON.parse(serialized)).toEqual({ siteUrl: '</script><!-- & \u2028' });
   });
 
   it('injects the script as first child of <head> and leaves documents without head untouched', () => {
