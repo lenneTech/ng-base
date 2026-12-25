@@ -1,0 +1,13 @@
+# Third-party actions are pinned to a full commit; Dependabot raises the commit together with the version comment.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - '*'
