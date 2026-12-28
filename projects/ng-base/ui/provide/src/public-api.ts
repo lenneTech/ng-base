@@ -6,3 +6,5 @@ export { ltSonnerToastAdapter, ltToasterRendered, provideLtUi } from './lib/prov
 export type { LtUiOptions } from './lib/provide-lt-ui';
 export { LT_COLOR_MODE_COOKIE, LT_COLOR_MODE_SCRIPT, LtColorModeService } from './lib/color-mode';
 export type { LtColorMode } from './lib/color-mode';
+export { LtUnsavedChangesRegistry, ltUnsavedChangesGuard } from './lib/unsaved-changes-guard';
+export type { LtUnsavedChangesEntry } from './lib/unsaved-changes-guard';

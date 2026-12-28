@@ -2,13 +2,13 @@ import { Component, computed } from '@angular/core';
 
 import { HlmButton } from '../helm/button';
 import { HlmDialogDescription, HlmDialogFooter, HlmDialogHeader, HlmDialogTitle } from '../helm/dialog';
-import type { LtConfirmOptions } from './overlay';
+import type { LtChooseOptions, LtConfirmOptions } from './overlay';
 import { injectLtOverlayData, injectLtOverlayRef } from './overlay-ref';
 import { injectLtUiI18n } from './i18n';
 
 /**
- * Content of `LtOverlayService.confirm()` (`role="alertdialog"`, labelled by the title, described by the
- * description). Cancel resolves `false`, confirm `true`; destructive questions start with focus on cancel.
+ * Content of `LtOverlayService.confirm()` and `choose()` (`role="alertdialog"`, labelled by the title, described by the
+ * description). Cancel resolves `false`, confirm `true`, the third button of `choose()` `'alternative'`; destructive questions start with focus on cancel.
  */
 @Component({
   selector: 'lt-confirm-dialog',
@@ -17,8 +17,8 @@ import { injectLtUiI18n } from './i18n';
   templateUrl: './confirm-dialog.html',
 })
 export class LtConfirmDialog {
-  protected readonly options = injectLtOverlayData<LtConfirmOptions>();
-  protected readonly ref = injectLtOverlayRef<boolean>();
+  protected readonly options = injectLtOverlayData<LtConfirmOptions & Partial<LtChooseOptions>>();
+  protected readonly ref = injectLtOverlayRef<'alternative' | boolean>();
   private readonly i18n = injectLtUiI18n();
 
   protected readonly cancelLabel = computed(() => this.options.cancelLabel ?? this.i18n.t('lt.ui.cancel'));

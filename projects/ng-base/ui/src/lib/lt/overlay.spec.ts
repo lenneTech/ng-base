@@ -68,6 +68,22 @@ describe('LtOverlayService', () => {
     await expect(escaped).resolves.toBe(false);
   });
 
+  it('choose() resolves the button that was pressed, and cancel on Escape', async () => {
+    const overlay = TestBed.inject(LtOverlayService);
+    const ask = async (action: () => void) => {
+      const answer = overlay.choose({ alternativeLabel: 'Verwerfen', confirmLabel: 'Speichern', title: 'Änderungen?' });
+      await settle();
+      action();
+      await settle();
+      return answer;
+    };
+    const press = (name: string) => () => (document.querySelector(`[data-lt-confirm="${name}"]`) as HTMLButtonElement).click();
+    expect(await ask(press('confirm'))).toBe('confirm');
+    expect(await ask(press('alternative'))).toBe('alternative');
+    expect(await ask(press('cancel'))).toBe('cancel');
+    expect(await ask(pressEscape)).toBe('cancel');
+  });
+
   it('renders an alertdialog labelled by the title and described by the description', async () => {
     void TestBed.inject(LtOverlayService).confirm({ description: 'Das kann nicht rückgängig gemacht werden.', title: 'Auftrag löschen?' });
     await settle();

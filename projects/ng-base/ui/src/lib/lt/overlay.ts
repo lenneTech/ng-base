@@ -26,6 +26,15 @@ export interface LtConfirmOptions {
   title: string;
 }
 
+/** Options of {@link LtOverlayService.choose}. */
+export interface LtChooseOptions extends LtConfirmOptions {
+  /** Label of the third button, between cancel and confirm. */
+  alternativeLabel: string;
+}
+
+/** Answer of {@link LtOverlayService.choose}. */
+export type LtChoice = 'alternative' | 'cancel' | 'confirm';
+
 /** Options of {@link LtOverlayService.open}. */
 export interface LtOverlayOptions<D> {
   /** Data for the component (`injectLtOverlayData<D>()`). */
@@ -70,7 +79,17 @@ export class LtOverlayService {
 
   /** Confirmation dialog; resolves `true` on confirm. */
   async confirm(options: LtConfirmOptions): Promise<boolean> {
-    const ref = this.openDialog<boolean, LtConfirmOptions>(
+    return (await this.openQuestion(options).closed) === true;
+  }
+
+  /** Question with three answers, such as stay, discard and save; dismissing it counts as `cancel`. */
+  async choose(options: LtChooseOptions): Promise<LtChoice> {
+    const answer = await this.openQuestion(options).closed;
+    return answer === 'alternative' ? answer : answer ? 'confirm' : 'cancel';
+  }
+
+  private openQuestion(options: LtChooseOptions | LtConfirmOptions): LtOverlayRef<'alternative' | boolean> {
+    return this.openDialog(
       LtConfirmDialog,
       { data: options },
       {
@@ -80,7 +99,6 @@ export class LtOverlayService {
         showCloseButton: false,
       },
     );
-    return (await ref.closed) === true;
   }
 
   private openDialog<R, D>(component: Type<unknown>, options: LtOverlayOptions<D>, extras: LtDialogExtras): LtOverlayRef<R> {

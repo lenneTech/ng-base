@@ -1,7 +1,7 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideBrowserGlobalErrorListeners, type ApplicationConfig } from '@angular/core';
 import { provideClientHydration, withEventReplay } from '@angular/platform-browser';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
 import { provideLtNgBase } from '@lenne.tech/ng-base';
 import { provideLtAi } from '@lenne.tech/ng-base/ai';
 import { ltAuthInterceptor, provideLtAuth } from '@lenne.tech/ng-base/auth/provide';
@@ -15,7 +15,8 @@ import { routes } from './app.routes';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideRouter(routes, withComponentInputBinding()),
+    // `computed`: a refused back navigation (`ltUnsavedChangesGuard`) keeps the browser history as it was.
+    provideRouter(routes, withComponentInputBinding(), withRouterConfig({ canceledNavigationResolution: 'computed' })),
     provideClientHydration(withEventReplay()),
     provideHttpClient(withInterceptors([ltAuthInterceptor])),
     provideLtNgBase(),

@@ -1,0 +1,7 @@
+<main class="mx-auto grid w-full max-w-3xl gap-4 px-4 py-8">
+  <h1 class="text-2xl font-semibold">Ungespeicherte Änderungen</h1>
+  <lt-text-field label="Name" [(value)]="name" />
+  <p aria-live="polite" data-testid="unsaved-state">{{ unsaved.isDirty() ? 'Nicht gespeichert' : 'Keine Änderungen' }}</p>
+  <div><button hlmBtn type="button" (click)="save()">Speichern</button></div>
+  <a routerLink="/demo" class="text-primary underline underline-offset-4">Zu Toast und Dialog</a>
+</main>

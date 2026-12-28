@@ -64,3 +64,56 @@ test('the confirmation dialog: Escape cancels, Enter and the button confirm', as
   await dialog.getByRole('button', { name: 'Abbrechen' }).click();
   await expect(answer).toHaveText('Antwort: abgebrochen');
 });
+
+test('unsaved changes: link, back button and reload ask, saving and discarding leave', async ({ page }) => {
+  await gotoAndWaitForHydration(page, '/demo');
+  await page.getByRole('link', { name: 'Ungespeicherte Änderungen' }).click();
+  const input = page.getByLabel('Name');
+  const state = page.getByTestId('unsaved-state');
+  const question = page.getByRole('alertdialog', { name: 'Ungespeicherte Änderungen' });
+  const link = page.getByRole('link', { name: 'Zu Toast und Dialog' });
+
+  await input.fill('Max');
+  await expect(state).toHaveText('Nicht gespeichert');
+  await link.click();
+  await expect(question).toContainText('gehen deine Änderungen verloren');
+  await question.getByRole('button', { name: 'Auf der Seite bleiben' }).click();
+  await expect(question).toBeHidden();
+  await expect(input).toHaveValue('Max');
+
+  // The back button asks each time: a refused one leaves the history as it was.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.evaluate(() => window.history.back());
+    await expect(question).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(question).toBeHidden();
+    await expect(page).toHaveURL(/\/demo\/unsaved-changes$/);
+  }
+
+  // The browser's own question on a reload; dismissing it keeps the page and the input.
+  const asked = page.waitForEvent('dialog');
+  const reload = page.evaluate(() => window.location.reload());
+  const browserQuestion = await asked;
+  expect(browserQuestion.type()).toBe('beforeunload');
+  await browserQuestion.dismiss();
+  await reload;
+  await expect(input).toHaveValue('Max');
+
+  // Saving fails: the page stays and says so.
+  await input.fill('Fehler');
+  await link.click();
+  await question.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Das Speichern ist fehlgeschlagen' })).toBeVisible();
+  await expect(input).toHaveValue('Fehler');
+
+  await input.fill('Moritz');
+  await link.click();
+  await question.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page).toHaveURL(/\/demo$/);
+
+  await page.getByRole('link', { name: 'Ungespeicherte Änderungen' }).click();
+  await input.fill('Max');
+  await link.click();
+  await question.getByRole('button', { name: 'Verwerfen' }).click();
+  await expect(page).toHaveURL(/\/demo$/);
+});
