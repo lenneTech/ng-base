@@ -318,6 +318,25 @@ describe('injectLtUnsavedChanges', () => {
       expect(ask).toHaveBeenCalledTimes(2);
     });
 
+    it('asks again when signing out failed and more was typed, for a form that only knows `dirty`', async () => {
+      const ask = answers('discard', 'stay');
+      const { go } = await openPage('/edit/1', { ask, dirty: () => true, state: undefined });
+      expect(await TestBed.inject(LtUnsavedChangesRegistry).confirmLeave()).toBe(true);
+      window.dispatchEvent(new Event('input'));
+      expect(await go('/other')).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('lets the page reload after the answer, and holds it again after more input', async () => {
+      const { page } = await openPage('/edit/1', { ask: answers('discard') });
+      page.model.set({ name: 'Moritz' });
+      expect(beforeUnloadPrevented()).toBe(true);
+      expect(await TestBed.inject(LtUnsavedChangesRegistry).confirmLeave()).toBe(true);
+      expect(beforeUnloadPrevented()).toBe(false);
+      page.model.set({ name: 'Moritz B.' });
+      expect(beforeUnloadPrevented()).toBe(true);
+    });
+
     it('skips a page that is only kept in memory, and asks again once it is back', async () => {
       TestBed.configureTestingModule({ providers: [{ provide: RouteReuseStrategy, useClass: KeepEditPage }] });
       const ask = answers('discard', 'stay');

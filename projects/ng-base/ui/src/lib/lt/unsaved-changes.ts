@@ -143,13 +143,14 @@ export function injectLtUnsavedChanges<T = unknown>(options: LtUnsavedChangesOpt
     return deciding;
   }
 
+  // The answer counts for one navigation and for the input it was given for. A redirect after it runs the guards again
+  // and must not ask twice. With `dirty` alone there is no input to compare: there it ends with the next entry on the page.
+  let released: string | undefined;
+  const askAgain = (): void => {
+    released = undefined;
+  };
+
   if (router && route) {
-    // The answer counts for one navigation and for the input it was given for. A redirect after it runs the guards again
-    // and must not ask twice.
-    let released: string | undefined;
-    const askAgain = (): void => {
-      released = undefined;
-    };
     const currentNavigation = (): number | undefined => untracked(router.currentNavigation)?.id;
     router.events.pipe(takeUntilDestroyed(destroyRef)).subscribe((event) => {
       const ended =
@@ -194,12 +195,18 @@ export function injectLtUnsavedChanges<T = unknown>(options: LtUnsavedChangesOpt
   if (view) {
     // Browsers show their own text here and allow no other.
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-      if (hasChanges()) {
+      // Signing out may load the login page anew: what was answered before is not asked a second time.
+      if (hasChanges() && released !== untracked(serialize)) {
         event.preventDefault();
       }
     };
+    const entryEvents = options.state ? [] : ['input', 'change'];
     view.addEventListener('beforeunload', onBeforeUnload);
-    destroyRef.onDestroy(() => view.removeEventListener('beforeunload', onBeforeUnload));
+    entryEvents.forEach((name) => view.addEventListener(name, askAgain, true));
+    destroyRef.onDestroy(() => {
+      view.removeEventListener('beforeunload', onBeforeUnload);
+      entryEvents.forEach((name) => view.removeEventListener(name, askAgain, true));
+    });
   }
 
   return {
