@@ -8,6 +8,22 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [22.3.4] - 2026-12-28
+
+Image URLs in the size a page shows them, for APIs on nest-server 12.24.1 that switch it on. Apps take the update over as
+is. Built and tested against Angular 22.3.4 and nest-server 12.24.1.
+
+### Added
+
+- Images in the size they are shown: `LtFileService.getImageUrl(id, width)` and `getImageSrcset(id, { maxWidth })` point
+  at the smaller versions nest-server creates with `file.imageVariants` (12.24.1 or later, off by default there). A
+  project with its own widths names them in `provideLtFiles({ imageVariants: { widths } })`. An API without the feature
+  answers with the stored image. See [docs/4.nest-server.md](docs/4.nest-server.md).
+
+### Changed
+
+- CI only: third-party GitHub Actions are pinned to a commit, and the GitHub release is created with `gh`.
+
 ## [22.3.3] - 2026-12-25
 
 Maintenance release: the library code is the same as in 22.3.2. Apps take the update over as is. Built and tested against
