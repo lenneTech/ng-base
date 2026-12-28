@@ -59,6 +59,30 @@ export class LtFileService implements LtFileState {
     return this.getFileUrl(id);
   }
 
+  /**
+   * URL of an image in a smaller version (`GET files/id/:id?w=`, nest-server `file.imageVariants`). The API answers a
+   * width outside its list with 400, so the next larger offered width is used, and the largest one when none is large
+   * enough. The stored image can come back all the same (feature off, older API, no convertible image): set `width` and
+   * `height` on the `<img>`.
+   */
+  getImageUrl(id: string, width: number): string {
+    const { widths } = this.options.imageVariants;
+    return `${this.getFileUrl(id)}?w=${widths.find((offered) => offered >= width) ?? widths.at(-1)}`;
+  }
+
+  /**
+   * `srcset` of an image, from which the browser takes the width it needs; pair it with `sizes`, `width` and `height`.
+   * `maxWidth` is the width of the stored image: larger versions do not exist, and the browser would choose them by a
+   * width they do not have. The smallest one is always listed.
+   */
+  getImageSrcset(id: string, options: { maxWidth?: number } = {}): string {
+    const { maxWidth = Infinity } = options;
+    return this.options.imageVariants.widths
+      .filter((width, index) => index === 0 || width <= maxWidth)
+      .map((width) => `${this.getImageUrl(id, width)} ${width}w`)
+      .join(', ');
+  }
+
   /** 1024-based `B`/`KB`/`MB`/`GB`/`TB` with two decimals. */
   formatFileSize(bytes: number): string {
     return formatLtFileSize(bytes);

@@ -14,10 +14,21 @@ export interface LtTusOptions {
   resolveAgainstApi?: boolean;
 }
 
+/** Smaller versions of images, which nest-server creates with `file.imageVariants` (off by default). */
+export interface LtImageVariantsOptions {
+  /**
+   * Widths in pixels the API offers. MUST match `file.imageVariants.widths` on the API: it answers any other width with
+   * 400. Defaults to nest-server's own default, `[160, 320, 640, 960, 1280, 1920]`.
+   */
+  widths?: number[];
+}
+
 /** Options of `provideLtFiles()`. */
 export interface LtFilesOptions {
   /** Base path of nest-server's file controller for info/download URLs (default `/files`). */
   filesBasePath?: string;
+  /** Image widths of `LtFileService.getImageUrl()` / `getImageSrcset()`. */
+  imageVariants?: LtImageVariantsOptions;
   /** TUS upload options. */
   tus?: LtTusOptions;
 }
@@ -25,12 +36,15 @@ export interface LtFilesOptions {
 /** Resolved files options. */
 export interface LtResolvedFilesOptions {
   filesBasePath: string;
+  /** `widths` ascending, each once. */
+  imageVariants: Required<LtImageVariantsOptions>;
   tus: Required<LtTusOptions>;
 }
 
 /** Defaults of {@link LtFilesOptions}. */
 export const LT_FILES_DEFAULTS: LtResolvedFilesOptions = {
   filesBasePath: '/files',
+  imageVariants: { widths: [160, 320, 640, 960, 1280, 1920] },
   tus: { defaultChunkSize: 5 * 1024 * 1024, defaultEndpoint: '/tus', resolveAgainstApi: true },
 };
 
@@ -43,12 +57,19 @@ export const LT_FILES_OPTIONS = new InjectionToken<LtResolvedFilesOptions>('LT_F
     const runtime = inject(LT_RUNTIME_CONFIG, { optional: true });
     return {
       filesBasePath: input.filesBasePath ?? LT_FILES_DEFAULTS.filesBasePath,
+      imageVariants: { widths: resolveImageWidths(input.imageVariants?.widths) },
       tus: mergeLtFeatureOptions(LT_FILES_DEFAULTS.tus, input.tus, runtime?.lt.tus),
     };
   },
 });
 
-/** Files providers (TUS upload defaults, file info/download base path). Optional when the defaults fit. */
+/** The usable widths, ascending; the defaults when none is. The API answers a wrong width with 400. */
+function resolveImageWidths(widths: number[] = []): number[] {
+  const usable = [...new Set(widths)].filter((width) => Number.isInteger(width) && width > 0).sort((a, b) => a - b);
+  return usable.length > 0 ? usable : LT_FILES_DEFAULTS.imageVariants.widths;
+}
+
+/** Files providers (TUS upload defaults, file info/download base path, image widths). Optional when the defaults fit. */
 export function provideLtFiles(options: LtFilesOptions = {}): EnvironmentProviders {
   return makeEnvironmentProviders([{ provide: LT_FILES_INPUT_OPTIONS, useValue: options }]);
 }

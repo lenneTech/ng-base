@@ -10,7 +10,10 @@ const INTERNAL_API = 'http://api:3000';
 /** A page that renders file links, the way an app shows an image and a download link. */
 @Component({
   selector: 'lt-ssr-file-links',
-  template: `<img alt="" [src]="files.getFileUrl(id)" /><a [href]="files.getDownloadUrl(id, 'report.pdf')">report.pdf</a>`,
+  template: `<img alt="" [src]="files.getFileUrl(id)" /><img alt="" [src]="files.getImageUrl(id, 640)" [srcset]="files.getImageSrcset(id)" /><a
+      [href]="files.getDownloadUrl(id, 'report.pdf')"
+      >report.pdf</a
+    >`,
 })
 class SsrFileLinks {
   protected readonly files = inject(LtFileService);
@@ -45,6 +48,8 @@ describe('LtFileService links in server-rendered HTML', () => {
     const html = render({ runtimeConfig: { apiProxy: false, apiUrl: 'https://api.example.com' }, serverApiUrl: INTERNAL_API });
     expect(html).toContain(`src="https://api.example.com/files/id/${ID}"`);
     expect(html).toContain(`href="https://api.example.com/files/id/${ID}"`);
+    expect(html).toContain(`src="https://api.example.com/files/id/${ID}?w=640"`);
+    expect(html).toContain(`srcset="https://api.example.com/files/id/${ID}?w=160 160w, `);
     expect(html).not.toContain('api:3000');
   });
 

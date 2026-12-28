@@ -69,6 +69,32 @@ describe('LtFileService', () => {
     });
   });
 
+  describe('image variants', () => {
+    it.each([
+      [1, 160],
+      [160, 160],
+      [161, 320],
+      [700, 960],
+      [5000, 1920],
+    ])('asks for %i px with an offered width (%i), the API refuses any other', (width, offered) => {
+      expect(setup().getImageUrl(ID, width)).toBe(`https://api.test/files/id/${ID}?w=${offered}`);
+    });
+
+    it('uses the widths of the project, in any order and each once', () => {
+      const files = setup({}, { imageVariants: { widths: [800, 400, 800] } });
+      expect(files.getImageUrl('abc', 401)).toBe('https://api.test/files/id/abc?w=800');
+      expect(files.getImageSrcset('abc')).toBe('https://api.test/files/id/abc?w=400 400w, https://api.test/files/id/abc?w=800 800w');
+    });
+
+    it('lists no version larger than the stored image, and never nothing', () => {
+      const files = setup();
+      expect(files.getImageSrcset('abc', { maxWidth: 700 }).match(/\d+w/g)).toEqual(['160w', '320w', '640w']);
+      expect(files.getImageSrcset('abc', { maxWidth: 640 }).match(/\d+w/g)).toEqual(['160w', '320w', '640w']);
+      expect(files.getImageSrcset('abc', { maxWidth: 90 }).match(/\d+w/g)).toEqual(['160w']);
+      expect(files.getImageSrcset('abc', { maxWidth: undefined }).match(/\d+w/g)).toHaveLength(6);
+    });
+  });
+
   describe('getFileInfo', () => {
     it('fetches the file info with credentials from the API', async () => {
       const info = { filename: 'a.pdf', id: ID, mimetype: 'application/pdf', size: 12 };
@@ -159,7 +185,19 @@ describe('LT_FILES_OPTIONS', () => {
     expect(options.tus).toEqual({ defaultChunkSize: 5 * 1024 * 1024, defaultEndpoint: '/runtime', resolveAgainstApi: false });
   });
 
+  it('offers the default widths of nest-server, also for a list without a usable width', () => {
+    expect(resolve().imageVariants.widths).toEqual([160, 320, 640, 960, 1280, 1920]);
+    TestBed.resetTestingModule();
+    expect(resolve({ imageVariants: { widths: [0, -1, 1.5] } })).toEqual(LT_FILES_DEFAULTS);
+  });
+
+  it('leaves the list of the project as it is', () => {
+    const widths = [800, 400];
+    expect(resolve({ imageVariants: { widths } }).imageVariants.widths).toEqual([400, 800]);
+    expect(widths).toEqual([800, 400]);
+  });
+
   it('ignores undefined values', () => {
-    expect(resolve({ filesBasePath: undefined, tus: { defaultEndpoint: undefined } })).toEqual(LT_FILES_DEFAULTS);
+    expect(resolve({ filesBasePath: undefined, imageVariants: { widths: undefined }, tus: { defaultEndpoint: undefined } })).toEqual(LT_FILES_DEFAULTS);
   });
 });

@@ -283,6 +283,20 @@ describe('LtAuthStore — validateSession() in the browser', () => {
     await expect(anonymous.validateSession()).resolves.toBe(false);
   });
 
+  it('writes no cookie for an anonymous visitor: ng-base-starter compresses public pages only without one', async () => {
+    for (const features of [{ jwt: true }, { jwt: false }]) {
+      TestBed.resetTestingModule();
+      apiFeatures = features;
+      const auth = setup();
+      route = (url) => (url === `${IAM}/get-session` ? json(null) : json({ message: 'Unauthorized' }, 401));
+      await auth.ensureFeatures();
+      await auth.validateSession();
+      await auth.fetchWithAuth(`${API}/users`);
+      await settle();
+      expect(document.cookie).toBe('');
+    }
+  });
+
   it('keeps the cached user when get-session cannot decide (5xx, network error) or proves a session without user', async () => {
     const answers: Array<() => Promise<Response> | Response> = [
       () => json({ message: 'Bad Gateway' }, 502),

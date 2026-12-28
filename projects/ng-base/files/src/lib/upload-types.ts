@@ -149,6 +149,10 @@ export interface LtFileState {
   getFileInfo: (id: string | undefined) => Promise<LtFileInfo | null | string>;
   /** Get direct file URL by ID */
   getFileUrl: (id: string) => string;
+  /** `srcset` with every width the API offers, up to `maxWidth` (the width of the stored image, when known) */
+  getImageSrcset: (id: string, options?: { maxWidth?: number }) => string;
+  /** URL of an image by ID in a smaller version, at least `width` pixels wide where the API offers that */
+  getImageUrl: (id: string, width: number) => string;
   /** Check if a string is a valid MongoDB ObjectId */
   isValidMongoID: (id: string) => boolean;
 }
