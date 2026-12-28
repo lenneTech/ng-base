@@ -8,6 +8,19 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [22.3.5] - 2026-12-28
+
+Asks before unsaved input is lost, for pages that switch it on. Apps take the update over as is. Built and tested against
+Angular 22.3.4 and nest-server 12.24.2.
+
+### Added
+
+- Unsaved changes: `injectLtUnsavedChanges({ state, save })` (`@lenne.tech/ng-base/ui`) asks before a page with unsaved
+  input is left, by a link, the back button, a reload or closing the tab. The route carries `ltUnsavedChangesGuard`
+  (`@lenne.tech/ng-base/ui/provide`). Counterpart of `useLtUnsavedChanges()` in nuxt-extensions 4.1.6. See
+  [docs/5.ui.md](docs/5.ui.md#unsaved-changes).
+- `LtOverlayService.choose()`: a question with three answers, next to `confirm()`.
+
 ## [22.3.4] - 2026-12-28
 
 Image URLs in the size a page shows them, for APIs on nest-server 12.24.1 that switch it on. Apps take the update over as
