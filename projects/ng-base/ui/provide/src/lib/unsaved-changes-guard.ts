@@ -1,5 +1,5 @@
 import { inject, Service } from '@angular/core';
-import type { ActivatedRoute, ActivatedRouteSnapshot, CanDeactivateFn } from '@angular/router';
+import { type ActivatedRoute, type ActivatedRouteSnapshot, type CanDeactivateFn, Router } from '@angular/router';
 
 /** A form registered by `injectLtUnsavedChanges()`. */
 export interface LtUnsavedChangesEntry {
@@ -18,11 +18,13 @@ export interface LtUnsavedChangesEntry {
 @Service()
 export class LtUnsavedChangesRegistry {
   private readonly entries = new Set<LtUnsavedChangesEntry>();
+  private readonly router = inject(Router);
 
   /**
    * Ask about unsaved input on the open pages before a step that ends in leaving them, such as signing out: the guard
    * would ask on the way to the login page, when the session is gone and "save" is refused. `true`: go on. The answer
-   * also counts for the next navigation, unless the input changes before it.
+   * also counts for the next navigation, unless the input changes before it (a form with `dirty` alone cannot tell). A
+   * page a `RouteReuseStrategy` only keeps in memory is not asked about.
    *
    * @example
    * if (await this.unsavedChanges.confirmLeave()) {
@@ -31,7 +33,8 @@ export class LtUnsavedChangesRegistry {
    * }
    */
   async confirmLeave(): Promise<boolean> {
-    const entries = [...this.entries];
+    const open = openRoutes(this.router.routerState.root);
+    const entries = [...this.entries].filter(({ route }) => open.has(route));
     for (const entry of entries) {
       if (!(await entry.mayLeave())) {
         // No navigation ends here that would take back what was answered for the forms before.
@@ -52,6 +55,11 @@ export class LtUnsavedChangesRegistry {
   below(route: ActivatedRouteSnapshot): LtUnsavedChangesEntry[] {
     return [...this.entries].filter((entry) => entry.route.snapshot.pathFromRoot.some((parent) => parent.routeConfig === route.routeConfig));
   }
+}
+
+/** `route` and every route shown below it. */
+function openRoutes(route: ActivatedRoute): Set<ActivatedRoute> {
+  return new Set([route, ...route.children.flatMap((child) => [...openRoutes(child)])]);
 }
 
 /** The path of a router URL, without query and hash. */

@@ -171,7 +171,8 @@ export function injectLtUnsavedChanges<T = unknown>(options: LtUnsavedChangesOpt
         const navigation = currentNavigation();
         const leave = await confirm(true);
         // The answer for a navigation another one replaced meanwhile must not release a later one.
-        if (leave && navigation === currentNavigation()) {
+        // After saving there is nothing to release: what is typed then asks again, also with `dirty` alone.
+        if (leave && hasChanges() && navigation === currentNavigation()) {
           released = untracked(serialize);
         }
         return leave;

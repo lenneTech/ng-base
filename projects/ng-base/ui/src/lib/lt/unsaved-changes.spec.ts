@@ -1,6 +1,6 @@
 import { Component, inject, InjectionToken, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router, RouterOutlet, type Routes } from '@angular/router';
+import { type ActivatedRouteSnapshot, type DetachedRouteHandle, provideRouter, Router, RouteReuseStrategy, RouterOutlet, type Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { LtI18nService, LtToastService } from '@lenne.tech/ng-base';
 import { LtUnsavedChangesRegistry, ltUnsavedChangesGuard } from '@lenne.tech/ng-base/ui/provide';
@@ -80,6 +80,19 @@ async function openPage(url: string, options: LtUnsavedChangesOptions<Model> = {
   const page = harness.fixture.debugElement.query((element) => element.componentInstance instanceof EditPage).componentInstance as EditPage;
   const router = TestBed.inject(Router);
   return { go: (target: string) => router.navigateByUrl(target), page, router };
+}
+
+/** Keeps the edit page in memory when it is left. */
+class KeepEditPage implements RouteReuseStrategy {
+  private kept: DetachedRouteHandle | null = null;
+  private readonly isEdit = (route: ActivatedRouteSnapshot): boolean => route.routeConfig?.path === 'edit/:id';
+  shouldDetach = this.isEdit;
+  store(_route: ActivatedRouteSnapshot, handle: DetachedRouteHandle | null): void {
+    this.kept = handle;
+  }
+  shouldAttach = (route: ActivatedRouteSnapshot): boolean => this.isEdit(route) && !!this.kept;
+  retrieve = (route: ActivatedRouteSnapshot): DetachedRouteHandle | null => (this.isEdit(route) ? this.kept : null);
+  shouldReuseRoute = (future: ActivatedRouteSnapshot, current: ActivatedRouteSnapshot): boolean => future.routeConfig === current.routeConfig;
 }
 
 /** `ask` that answers with these choices in turn. */
@@ -292,6 +305,30 @@ describe('injectLtUnsavedChanges', () => {
       expect(await TestBed.inject(LtUnsavedChangesRegistry).confirmLeave()).toBe(true);
       page.model.set({ name: 'Moritz B.' });
       expect(await go('/other')).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks again after saving when the form only knows `dirty`', async () => {
+      const dirty = signal(true);
+      const ask = answers('save', 'stay');
+      const { go } = await openPage('/edit/1', { ask, dirty, save: () => dirty.set(false) });
+      expect(await TestBed.inject(LtUnsavedChangesRegistry).confirmLeave()).toBe(true);
+      dirty.set(true);
+      expect(await go('/other')).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('skips a page that is only kept in memory, and asks again once it is back', async () => {
+      TestBed.configureTestingModule({ providers: [{ provide: RouteReuseStrategy, useClass: KeepEditPage }] });
+      const ask = answers('discard', 'stay');
+      const { go, page } = await openPage('/edit/1', { ask });
+      page.model.set({ name: 'Moritz' });
+      const registry = TestBed.inject(LtUnsavedChangesRegistry);
+      await go('/other');
+      expect(await registry.confirmLeave()).toBe(true);
+      expect(ask).toHaveBeenCalledTimes(1);
+      await go('/edit/1');
+      expect(await registry.confirmLeave()).toBe(false);
       expect(ask).toHaveBeenCalledTimes(2);
     });
 
