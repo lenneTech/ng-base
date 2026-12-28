@@ -3,16 +3,44 @@ import type { ActivatedRoute, ActivatedRouteSnapshot, CanDeactivateFn } from '@a
 
 /** A form registered by `injectLtUnsavedChanges()`. */
 export interface LtUnsavedChangesEntry {
+  /** Forget the last answer: the page stays open after all. */
+  askAgain?(): void;
   /** Whether the page may be left; asks the user when input would be lost. */
   mayLeave(): Promise<boolean>;
   /** The route the form's page belongs to. */
   readonly route: ActivatedRoute;
 }
 
-/** The forms on the open pages. Connects `injectLtUnsavedChanges()` with {@link ltUnsavedChangesGuard}; not meant for app code. */
+/**
+ * The forms on the open pages. Connects `injectLtUnsavedChanges()` with {@link ltUnsavedChangesGuard}. App code needs only
+ * {@link confirmLeave}.
+ */
 @Service()
 export class LtUnsavedChangesRegistry {
   private readonly entries = new Set<LtUnsavedChangesEntry>();
+
+  /**
+   * Ask about unsaved input on the open pages before a step that ends in leaving them, such as signing out: the guard
+   * would ask on the way to the login page, when the session is gone and "save" is refused. `true`: go on. The answer
+   * also counts for the next navigation, unless the input changes before it.
+   *
+   * @example
+   * if (await this.unsavedChanges.confirmLeave()) {
+   *   await this.auth.signOut();
+   *   await this.router.navigateByUrl('/auth/login');
+   * }
+   */
+  async confirmLeave(): Promise<boolean> {
+    const entries = [...this.entries];
+    for (const entry of entries) {
+      if (!(await entry.mayLeave())) {
+        // No navigation ends here that would take back what was answered for the forms before.
+        entries.forEach((other) => other.askAgain?.());
+        return false;
+      }
+    }
+    return true;
+  }
 
   /** Add a form; returns the function that removes it. */
   register(entry: LtUnsavedChangesEntry): () => void {

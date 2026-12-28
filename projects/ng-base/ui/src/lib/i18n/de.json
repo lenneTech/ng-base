@@ -17,6 +17,8 @@
       "unsavedTitle": "Ungespeicherte Änderungen",
       "unsavedDescription": "Wenn du die Seite jetzt verlässt, gehen deine Änderungen verloren.",
       "unsavedStay": "Auf der Seite bleiben",
+      "unsavedReplaceDescription": "Wenn du jetzt fortfährst, gehen deine Änderungen verloren.",
+      "unsavedKeepEditing": "Weiter bearbeiten",
       "unsavedDiscard": "Verwerfen",
       "unsavedSave": "Speichern",
       "unsavedSaveFailed": "Das Speichern ist fehlgeschlagen. Deine Änderungen sind noch da.",

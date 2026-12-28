@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, RouterOutlet, type Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { LtI18nService, LtToastService } from '@lenne.tech/ng-base';
-import { ltUnsavedChangesGuard } from '@lenne.tech/ng-base/ui/provide';
+import { LtUnsavedChangesRegistry, ltUnsavedChangesGuard } from '@lenne.tech/ng-base/ui/provide';
 
 import { LtOverlayService } from './overlay';
 import { injectLtUnsavedChanges, type LtUnsavedChangesOptions, type LtUnsavedChoice } from './unsaved-changes';
@@ -270,13 +270,65 @@ describe('injectLtUnsavedChanges', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('ltUnsavedChangesGuard'));
   });
 
+  describe('LtUnsavedChangesRegistry.confirmLeave()', () => {
+    it('asks for the open page, and the answer also counts for the navigation after it', async () => {
+      const ask = answers('stay', 'discard');
+      const { go, page, router } = await openPage('/shell/edit', { ask });
+      const registry = TestBed.inject(LtUnsavedChangesRegistry);
+      expect(await registry.confirmLeave()).toBe(true);
+      expect(ask).not.toHaveBeenCalled();
+      page.model.set({ name: 'Moritz' });
+      expect(await registry.confirmLeave()).toBe(false);
+      expect(await registry.confirmLeave()).toBe(true);
+      expect(await go('/other')).toBe(true);
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(router.url).toBe('/other');
+    });
+
+    it('asks again when the page stayed open after all and the input changed', async () => {
+      const ask = answers('discard', 'stay');
+      const { go, page } = await openPage('/edit/1', { ask });
+      page.model.set({ name: 'Moritz' });
+      expect(await TestBed.inject(LtUnsavedChangesRegistry).confirmLeave()).toBe(true);
+      page.model.set({ name: 'Moritz B.' });
+      expect(await go('/other')).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('forgets the answer for one form when the user stays for another', async () => {
+      const ask = answers('discard', 'stay', 'stay');
+      const { go, page, router } = await openPage('/edit/1', { ask });
+      page.model.set({ name: 'Moritz' });
+      const registry = TestBed.inject(LtUnsavedChangesRegistry);
+      const second = vi.fn(async () => false);
+      const unregister = registry.register({ mayLeave: second, route: router.routerState.root.firstChild! });
+      expect(await registry.confirmLeave()).toBe(false);
+      expect(second).toHaveBeenCalledTimes(1);
+      unregister();
+      expect(await go('/other')).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('speaks of leaving the page only when the page is left', async () => {
+    const { go, page } = await openPage('/edit/1');
+    const confirm = vi.spyOn(TestBed.inject(LtOverlayService), 'confirm').mockResolvedValue(false);
+    page.model.set({ name: 'Moritz' });
+    await go('/other');
+    await TestBed.inject(LtUnsavedChangesRegistry).confirmLeave();
+    await page.unsaved.confirmLeave();
+    const leaving = { cancelLabel: 'Auf der Seite bleiben', description: 'Wenn du die Seite jetzt verlässt, gehen deine Änderungen verloren.' };
+    const replacing = { cancelLabel: 'Weiter bearbeiten', description: 'Wenn du jetzt fortfährst, gehen deine Änderungen verloren.' };
+    expect(confirm.mock.calls.map(([options]) => options)).toEqual([expect.objectContaining(leaving), expect.objectContaining(leaving), expect.objectContaining(replacing)]);
+  });
+
   it('asks a yes/no question without `save`, with three answers with it', async () => {
     const { page } = await openPage('/edit/1');
     const overlay = TestBed.inject(LtOverlayService);
     const confirm = vi.spyOn(overlay, 'confirm').mockResolvedValue(true);
     page.model.set({ name: 'Moritz' });
     expect(await page.unsaved.confirmLeave()).toBe(true);
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ cancelLabel: 'Auf der Seite bleiben', confirmLabel: 'Verwerfen', destructive: true }));
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ cancelLabel: 'Weiter bearbeiten', confirmLabel: 'Verwerfen', destructive: true }));
 
     const choose = vi.spyOn(overlay, 'choose').mockResolvedValue('alternative');
     const withSave = TestBed.runInInjectionContext(() => injectLtUnsavedChanges({ dirty: () => true, save: () => undefined }));

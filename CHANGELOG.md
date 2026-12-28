@@ -8,6 +8,23 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [Unreleased]
+
+### Added
+
+- Unsaved changes on signing out: `LtUnsavedChangesRegistry.confirmLeave()` (`@lenne.tech/ng-base/ui/provide`) asks for
+  every form on the open pages before the session ends, when "save" still works. See
+  [docs/5.ui.md](docs/5.ui.md#unsaved-changes).
+
+### Changed
+
+- `confirmLeave()` of `injectLtUnsavedChanges()` no longer speaks of leaving the page: "Wenn du jetzt fortfährst, gehen
+  deine Änderungen verloren." with "Weiter bearbeiten". Links and the back button ask as before.
+
+### Fixed
+
+- An answer to the question counts only for the input it was given for: what is typed afterwards is asked about again.
+
 ## [22.3.5] - 2026-12-28
 
 Asks before unsaved input is lost, for pages that switch it on. Apps take the update over as is. Built and tested against

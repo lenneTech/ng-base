@@ -41,7 +41,7 @@ export interface LtUnsavedChangesOptions<T> {
 
 /** What {@link injectLtUnsavedChanges} returns. */
 export interface LtUnsavedChanges<T> {
-  /** Ask as if the page were left, for a dialog or a tab with a form. `true`: go on. */
+  /** Ask before the input is replaced or closed while the page stays: another record in the form, a dialog, a tab. `true`: go on. */
   confirmLeave(): Promise<boolean>;
   /** Whether there is input to lose. */
   readonly isDirty: Signal<boolean>;
@@ -83,13 +83,13 @@ export function injectLtUnsavedChanges<T = unknown>(options: LtUnsavedChangesOpt
   // Read afresh on every decision: a state that is not a signal would leave the computed behind.
   const hasChanges = (): boolean => untracked(compare);
 
-  async function askUser(): Promise<LtUnsavedChoice> {
+  async function askUser(leavingPage: boolean): Promise<LtUnsavedChoice> {
     if (options.ask) {
       return options.ask({ canSave: !!options.save });
     }
     const texts = {
-      cancelLabel: i18n.t('lt.ui.unsavedStay'),
-      description: i18n.t('lt.ui.unsavedDescription'),
+      cancelLabel: i18n.t(leavingPage ? 'lt.ui.unsavedStay' : 'lt.ui.unsavedKeepEditing'),
+      description: i18n.t(leavingPage ? 'lt.ui.unsavedDescription' : 'lt.ui.unsavedReplaceDescription'),
       title: i18n.t('lt.ui.unsavedTitle'),
     };
     const discardLabel = i18n.t('lt.ui.unsavedDiscard');
@@ -101,10 +101,10 @@ export function injectLtUnsavedChanges<T = unknown>(options: LtUnsavedChangesOpt
   }
 
   /** `false` unless the input is safe or given up: whatever goes wrong here, it must not be lost. */
-  async function decide(): Promise<boolean> {
+  async function decide(leavingPage: boolean): Promise<boolean> {
     let choice: LtUnsavedChoice;
     try {
-      choice = await askUser();
+      choice = await askUser(leavingPage);
     } catch (error) {
       console.error('[injectLtUnsavedChanges] The question could not be shown, the page stays open.', error);
       return false;
@@ -135,17 +135,21 @@ export function injectLtUnsavedChanges<T = unknown>(options: LtUnsavedChangesOpt
 
   // A second attempt while the dialog is open (the back button) waits for the same answer.
   let deciding: Promise<boolean> | undefined;
-  function confirmLeave(): Promise<boolean> {
+  function confirm(leavingPage: boolean): Promise<boolean> {
     if (!hasChanges()) {
       return Promise.resolve(true);
     }
-    deciding ??= decide().finally(() => (deciding = undefined));
+    deciding ??= decide(leavingPage).finally(() => (deciding = undefined));
     return deciding;
   }
 
   if (router && route) {
-    // The answer counts for one navigation. A redirect after it runs the guards again and must not ask twice.
-    let released = false;
+    // The answer counts for one navigation and for the input it was given for. A redirect after it runs the guards again
+    // and must not ask twice.
+    let released: string | undefined;
+    const askAgain = (): void => {
+      released = undefined;
+    };
     const currentNavigation = (): number | undefined => untracked(router.currentNavigation)?.id;
     router.events.pipe(takeUntilDestroyed(destroyRef)).subscribe((event) => {
       const ended =
@@ -154,20 +158,21 @@ export function injectLtUnsavedChanges<T = unknown>(options: LtUnsavedChangesOpt
         event instanceof NavigationSkipped ||
         (event instanceof NavigationCancel && event.code !== NavigationCancellationCode.Redirect);
       if (ended) {
-        released = false;
+        askAgain();
       }
     });
     const unregister = inject(LtUnsavedChangesRegistry).register({
+      askAgain,
       mayLeave: async () => {
         // Without changes nothing was answered: input typed while a slow navigation is pending still asks.
-        if (released || !hasChanges()) {
+        if (!hasChanges() || released === untracked(serialize)) {
           return true;
         }
         const navigation = currentNavigation();
-        const leave = await confirmLeave();
+        const leave = await confirm(true);
         // The answer for a navigation another one replaced meanwhile must not release a later one.
         if (leave && navigation === currentNavigation()) {
-          released = true;
+          released = untracked(serialize);
         }
         return leave;
       },
@@ -197,7 +202,7 @@ export function injectLtUnsavedChanges<T = unknown>(options: LtUnsavedChangesOpt
   }
 
   return {
-    confirmLeave,
+    confirmLeave: () => confirm(false),
     isDirty,
     markSaved: (sent?: T) => saved.set(sent === undefined ? untracked(serialize) : ltSerializeFormState(sent)),
   };

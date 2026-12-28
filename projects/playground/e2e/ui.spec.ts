@@ -117,3 +117,27 @@ test('unsaved changes: link, back button and reload ask, saving and discarding l
   await question.getByRole('button', { name: 'Verwerfen' }).click();
   await expect(page).toHaveURL(/\/demo$/);
 });
+
+test('unsaved changes: loading another record and signing out ask, each in its own words', async ({ page }) => {
+  await gotoAndWaitForHydration(page, '/demo/unsaved-changes');
+  const input = page.getByLabel('Name');
+  const question = page.getByRole('alertdialog', { name: 'Ungespeicherte Änderungen' });
+  const loadOther = page.getByRole('button', { name: 'Anderen Datensatz laden' });
+
+  await input.fill('Max');
+  await loadOther.click();
+  await expect(question).toContainText('Wenn du jetzt fortfährst');
+  await question.getByRole('button', { name: 'Weiter bearbeiten' }).click();
+  await expect(input).toHaveValue('Max');
+  await loadOther.click();
+  await question.getByRole('button', { name: 'Verwerfen' }).click();
+  await expect(input).toHaveValue('Erika');
+
+  // One question: the navigation after it does not ask again.
+  await input.fill('Moritz');
+  await page.getByRole('button', { name: 'Abmelden' }).click();
+  await expect(question).toContainText('Wenn du die Seite jetzt verlässt');
+  await question.getByRole('button', { name: 'Verwerfen' }).click();
+  await expect(page).toHaveURL(/\/demo$/);
+  await expect(question).toBeHidden();
+});

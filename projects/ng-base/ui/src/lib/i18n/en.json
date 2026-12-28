@@ -17,6 +17,8 @@
       "unsavedTitle": "Unsaved changes",
       "unsavedDescription": "If you leave the page now, your changes will be lost.",
       "unsavedStay": "Stay on the page",
+      "unsavedReplaceDescription": "If you continue now, your changes will be lost.",
+      "unsavedKeepEditing": "Keep editing",
       "unsavedDiscard": "Discard",
       "unsavedSave": "Save",
       "unsavedSaveFailed": "Saving failed. Your changes are still there.",
