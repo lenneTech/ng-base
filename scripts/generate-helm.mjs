@@ -138,7 +138,35 @@ function toasterReportsRender(source) {
   return source;
 }
 
+/**
+ * lenne.Tech patch: the combobox trigger keeps its muted placeholder and arrow only on a neutral background (`outline`,
+ * `ghost`). Spartan mutes both for every button variant, which is next to invisible on a filled one (1.06:1 on
+ * `default`); there they take the text colour of the variant instead.
+ */
+function comboboxTriggerColorFollowsVariant(source) {
+  const steps = [
+    [
+      '<ng-icon name="lucideChevronDown" class="text-muted-foreground text-[length:--spacing(4)]" />',
+      '<ng-icon\n\t\t\t\tname="lucideChevronDown"\n\t\t\t\tclass="text-[length:--spacing(4)]"\n\t\t\t\t[class.text-muted-foreground]="_ltNeutral()"\n\t\t\t/>',
+    ],
+    [
+      "\tprotected readonly _computedClass = computed(() => hlm('data-placeholder:text-muted-foreground', this.userClass()));\n",
+      "\t/** lenne.Tech: muted placeholder and arrow only on a neutral background (see generate-helm.mjs). */\n\tprotected readonly _ltNeutral = computed(() => ['ghost', 'outline'].includes(this.variant() ?? 'default'));\n\tprotected readonly _computedClass = computed(() =>\n\t\thlm(this._ltNeutral() && 'data-placeholder:text-muted-foreground', this.userClass()),\n\t);\n",
+    ],
+  ];
+  for (const [pattern, replacement] of steps) {
+    const next = source.replace(pattern, replacement);
+    if (next === source) {
+      console.error(`generate-helm: combobox trigger patch no longer applies (${pattern})`);
+      process.exit(1);
+    }
+    source = next;
+  }
+  return source;
+}
+
 const PATCHES = {
+  'combobox/lib/hlm-combobox-trigger.ts': comboboxTriggerColorFollowsVariant,
   'date-picker/lib/hlm-date-picker.ts': strictNullCheck('hlm-date-picker.ts'),
   'date-picker/lib/hlm-month-year-picker.ts': strictNullCheck('hlm-month-year-picker.ts'),
   'input/lib/hlm-input.ts': invalidFollowsErrorState('BrnInput'),

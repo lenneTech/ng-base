@@ -8,6 +8,14 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [Unreleased]
+
+### Fixed
+
+- `hlm-combobox-trigger` stays readable with a filled `variant`: arrow and placeholder were always muted grey, next to
+  invisible on `default`. They now take the text colour of the button, and stay grey with `outline` (the default) and
+  `ghost`.
+
 ## [22.3.7] - 2026-12-29
 
 Text colour classes on icons take effect. Apps take the update over as is; look once at icons that carry a colour class,

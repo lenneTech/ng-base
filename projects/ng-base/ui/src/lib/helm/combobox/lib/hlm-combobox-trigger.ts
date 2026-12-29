@@ -35,7 +35,11 @@ import type { ClassValue } from 'cn';
 			[forceInvalid]="forceInvalid()"
 		>
 			<ng-content />
-			<ng-icon name="lucideChevronDown" class="text-muted-foreground text-[length:--spacing(4)]" />
+			<ng-icon
+				name="lucideChevronDown"
+				class="text-[length:--spacing(4)]"
+				[class.text-muted-foreground]="_ltNeutral()"
+			/>
 		</button>
 	`,
 })
@@ -45,7 +49,11 @@ export class HlmComboboxTrigger {
 	public readonly userClass = input<ClassValue>('', {
 		alias: 'class',
 	});
-	protected readonly _computedClass = computed(() => hlm('data-placeholder:text-muted-foreground', this.userClass()));
+	/** lenne.Tech: muted placeholder and arrow only on a neutral background (see generate-helm.mjs). */
+	protected readonly _ltNeutral = computed(() => ['ghost', 'outline'].includes(this.variant() ?? 'default'));
+	protected readonly _computedClass = computed(() =>
+		hlm(this._ltNeutral() && 'data-placeholder:text-muted-foreground', this.userClass()),
+	);
 
 	public readonly buttonId = input<string>(`hlm-combobox-trigger-${HlmComboboxTrigger._id++}`);
 
