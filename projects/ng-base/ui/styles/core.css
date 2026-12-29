@@ -127,11 +127,27 @@
     @apply border-border outline-ring/50;
   }
 
+  /* The icon colour of @ng-icons/core, moved below the utilities (see `@layer ng-icon` at the end of this file). */
+  ng-icon {
+    color: var(--ng-icon__color, currentColor);
+  }
+
   html {
     @apply scroll-pt-24;
   }
 
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+/*
+ * @ng-icons/core sets the icon colour in `@layer ng-icon`. The app names that layer after Tailwind's, so it would win
+ * over every utility and `<ng-icon class="text-destructive">` would keep the text colour. `revert-layer` drops the
+ * package's rule (`:not(#\#)` outweighs its selector), which leaves the utility, or the rule in `base` without one.
+ */
+@layer ng-icon {
+  ng-icon:not(#\#) {
+    color: revert-layer;
   }
 }

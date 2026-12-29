@@ -61,6 +61,22 @@ test('the report carries no password, session token or JWT, and the dialog names
   }
 });
 
+test('a text colour class on an icon applies (layer order of @ng-icons/core)', async ({ page }) => {
+  await gotoAndWaitForHydration(page, '/auth/login');
+  await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.id = 'muted-probe';
+    probe.style.color = 'var(--muted-foreground)';
+    document.body.append(probe);
+  });
+  await page.getByRole('button', { name: 'Fehler melden' }).click();
+  await expect(page.locator('#lt-bug-title')).toBeVisible();
+  // Its parent has the normal text colour, so an inherited colour cannot pass for the class.
+  const icon = page.locator('[role="dialog"] [data-slot="dropzone"] > ng-icon.text-muted-foreground');
+  const muted = await page.locator('#muted-probe').evaluate((element) => getComputedStyle(element).color);
+  await expect(icon).toHaveCSS('color', muted);
+});
+
 test('the bug report dialog passes AXE (WCAG 2.2 AA)', async ({ page }) => {
   await gotoAndWaitForHydration(page, '/auth/login');
   await page.getByRole('button', { name: 'Fehler melden' }).click();
