@@ -8,13 +8,17 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
-## [Unreleased]
+## [22.3.6] - 2026-12-29
+
+Asks about unsaved input before signing out, and no longer counts an answer for input typed after it. Apps take the update
+over as is; an app that uses `injectLtUnsavedChanges()` should ask before signing out as well. Built and tested against
+Angular 22.3.4 and nest-server 12.24.5.
 
 ### Added
 
 - Unsaved changes on signing out: `LtUnsavedChangesRegistry.confirmLeave()` (`@lenne.tech/ng-base/ui/provide`) asks for
-  every form on the open pages before the session ends, when "save" still works. See
-  [docs/5.ui.md](docs/5.ui.md#unsaved-changes).
+  every form on the open pages before the session ends, when "save" still works. Counterpart of `useLtConfirmLeave()` in
+  nuxt-extensions 4.1.8. See [docs/5.ui.md](docs/5.ui.md#unsaved-changes).
 
 ### Changed
 
@@ -24,6 +28,7 @@ history; that line is not maintained any more.
 ### Fixed
 
 - An answer to the question counts only for the input it was given for: what is typed afterwards is asked about again.
+- After such an answer the browser no longer adds its own question when the app reloads the page.
 
 ## [22.3.5] - 2026-12-28
 
