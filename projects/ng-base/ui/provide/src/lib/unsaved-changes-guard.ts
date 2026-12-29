@@ -23,8 +23,8 @@ export class LtUnsavedChangesRegistry {
   /**
    * Ask about unsaved input on the open pages before a step that ends in leaving them, such as signing out: the guard
    * would ask on the way to the login page, when the session is gone and "save" is refused. `true`: go on. The answer
-   * also counts for the next navigation, unless the input changes before it (a form with `dirty` alone notices `input` and `change` events only). A
-   * page a `RouteReuseStrategy` only keeps in memory is not asked about.
+   * also counts for the next navigation, unless the input changes before it (a form with `dirty` alone notices `input`
+   * and `change` events only). A page a `RouteReuseStrategy` only keeps in memory is not asked about.
    *
    * @example
    * if (await this.unsavedChanges.confirmLeave()) {
