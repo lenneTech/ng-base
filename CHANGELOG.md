@@ -8,6 +8,18 @@ and never moves for a breaking change, MINOR is a change an app has to act on wh
 The history up to 18.x (Bootstrap, Apollo/GraphQL, legacy JWT auth) is reachable via the tag `v18.1.3` and the git
 history; that line is not maintained any more.
 
+## [22.3.7] - 2026-12-29
+
+Text colour classes on icons take effect. Apps take the update over as is; look once at icons that carry a colour class,
+because they may show it for the first time. Built and tested against Angular 22.3.4.
+
+### Fixed
+
+- Text colour classes on icons apply: `<ng-icon class="text-destructive">` kept the colour of the surrounding text, because
+  `@ng-icons/core` sets the icon colour in a CSS layer that came after Tailwind's utilities. Fixed in
+  `ui/styles/core.css`, apps change nothing. Colour classes that had no effect so far become visible, in the library for
+  example the grey arrow of a native select, the upload icons and the coloured icons of the bug report timeline.
+
 ## [22.3.6] - 2026-12-29
 
 Asks about unsaved input before signing out, and no longer counts an answer for input typed after it. Apps take the update
